@@ -9,6 +9,7 @@ AREAS = {"server", "computes", "projects", "templates", "nodes",
 def test_api_v2_map_declara_las_doce_areas():
     assert set(API_V2_MAP) == AREAS
     assert len(API_V2_MAP) == 12
+    assert API_V2_MAP["nio_ports"][0].startswith("PUT/DELETE ")
 
 
 def test_api_v2_map_no_tiene_areas_vacias():

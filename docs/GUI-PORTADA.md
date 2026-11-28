@@ -87,7 +87,7 @@ La última ruta (`idlepc_proposals`) está en el handler `dynamips_vm_handler.py
 
 | Lo que hacías en la GUI | Comando CLI | Tool MCP | Método del núcleo | Endpoint |
 |---|---|---|---|---|
-| Ver el NIO de un puerto | `gns3lab nio get <nodo> --adapter N --port N` | `gns3_nio(action="get", …)` | `port_nio()` † | `GET /v2/computes/local/projects/{id}/{emu}/nodes/{nid}/adapters/{a}/ports/{p}/nio` |
+| Ver el mapping de un puerto cloud | `gns3lab nio get <nodo> --adapter 0 --port N` | `gns3_nio(action="get", adapter=0, …)` | `port_nio()` † | `GET /v2/projects/{id}/nodes/{nid}` (`properties.ports_mapping`, cloud) |
 | Fijar/borrar el NIO | `gns3lab nio add\|rm <nodo> --adapter N --port N [--nio JSON]` | `gns3_nio(action="set\|delete", …)` | `port_nio()` † | `PUT/DELETE /computes/local/projects/{id}/{emu}/nodes/{nid}/adapters/{a}/ports/{p}/nio` |
 | Capturar un puerto | `gns3lab capture-port <nodo> start\|stop\|pcap --adapter N --port N` | `gns3_port_capture(action="start\|stop\|pcap", …)` | `port_capture()` † | `POST /computes/local/…/ports/{p}/{start_capture\|stop_capture}`, `GET …/pcap` |
 | Arrancar/parar toda la topología | `gns3lab all start\|stop\|suspend\|reload --yes` | `gns3_nodes_bulk(…, confirm=True)` | `nodes_action()` † | `POST /v2/projects/{id}/nodes/{start\|stop\|suspend\|reload}` |
@@ -98,8 +98,9 @@ La última ruta (`idlepc_proposals`) está en el handler `dynamips_vm_handler.py
 | Ver eventos en vivo | `gns3lab watch [--project] [--seconds N]` | `gns3_events_url(...)`, `gns3_events(action="url\|listen")` | `notifications_ws_url()` † | `GET /v2/notifications/ws`, `GET /v2/projects/{id}/notifications/ws` |
 | Versión v1 | `gns3lab version-v1` | `gns3_status` con `version_v1` | `v1_version()` † | `GET /v1/version` |
 
-`nio` y `capture-port` pasan por el compute local; un `500` se muestra con su mensaje literal,
-sin disfrazarlo. Los verbos reales, el body del NIO y el significado del `500` están en
+`nio add|rm` y `capture-port` pasan por el compute local; `nio get` lee el mapping de un nodo
+cloud o devuelve 405, sin llamar a `GET /nio`. Un `500` se muestra con su mensaje literal, sin
+disfrazarlo. Los verbos reales, el body del NIO y el significado del `500` están en
 [NIO-Y-CAPTURAS.md](NIO-Y-CAPTURAS.md); los eventos y su formato en [EVENTOS.md](EVENTOS.md).
 
 ## Cómo se ha verificado

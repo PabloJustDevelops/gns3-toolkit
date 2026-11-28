@@ -49,20 +49,44 @@ la captura sigue activa, la descarga puede no terminar. Para el nombre por defec
 
 ## NIO de un puerto
 
-`port_nio(pid, nid, adapter, port, body=None, emulator=None, delete=False)` usa la misma ruta
-compute con `/nio` al final:
+`port_nio(pid, nid, adapter, port, body=None, emulator=None, delete=False)` usa la ruta compute
+con `/nio` al final sólo para escribir. GNS3 2.2 no define `GET /nio`:
 
-| Llamada | Verbo | Efecto en el handler QEMU |
+| Llamada | Verbo | Comportamiento real |
 |---|---|---|
-| `body=None` | `GET` | lee el NIO actual |
+| `body=None`, `delete=False` | sin `GET /nio` | en cloud lee `properties.ports_mapping` con `adapter=0`; en otros emuladores devuelve 405 |
 | `body={...}` | `PUT` | actualiza `filters` y `suspend` del NIO |
 | `delete=True` | `DELETE` | borra el NIO |
 
-El contrato de CLI es `gns3lab nio get|add|rm …` y el de MCP
-`gns3_nio(action="get|set|delete", …)`. **Límite real**: crear un NIO UDP es `POST` en el
-handler QEMU y sólo acepta `nio_udp`; cambiar `lport`/`rhost`/`rport` exige borrar y recrear.
-El núcleo no expone ese `POST`, así que `nio add` (que hace `PUT`) no crea un NIO UDP nuevo:
-sólo actualiza `filters` y `suspend` sobre el NIO existente.
+Para un nodo cloud, `get` consulta `GET /v2/projects/{pid}/nodes/{nid}` y busca el
+`port_number` pedido dentro de `properties.ports_mapping`:
+
+```json
+{"name": "eth0", "port_number": 0, "type": "udp", "lport": 10000, "rhost": "127.0.0.1", "rport": 20000}
+```
+
+La respuesta conserva todo el mapping y añade `kind="cloud_mapping"`; no es un NIO activo:
+
+```json
+{"kind": "cloud_mapping", "name": "eth0", "port_number": 0, "type": "udp", "lport": 10000, "rhost": "127.0.0.1", "rport": 20000}
+```
+
+`type`, `lport`, `rhost`, `rport` e `interface` se conservan cuando el mapping los incluye.
+
+Si `adapter != 0` devuelve 400 con `el nodo cloud sólo tiene el adapter 0`. Si el puerto no
+está en el mapping devuelve 404 con `el nodo cloud no tiene el puerto N`. El override
+`emulator="cloud"` fuerza esta lectura, pero sigue consultando el detalle del nodo cuando
+`adapter=0`.
+
+Para QEMU, VPCS, Docker y cualquier otro emulador, `get` devuelve
+`(405, "GET /nio no soportado por GNS3 2.2; usa capture-port o la GUI")` sin lanzar el GET
+que acaba en 500. La CLI (`gns3lab nio get`) y el MCP (`gns3_nio(action="get")`) muestran
+ese error; no lo convierten en éxito.
+
+**Límite real de escritura**: crear un NIO UDP es `POST` en el handler QEMU y sólo acepta
+`nio_udp`; cambiar `lport`/`rhost`/`rport` exige borrar y recrear. El núcleo no expone ese
+`POST`, así que `nio add` (que hace `PUT`) no crea un NIO UDP nuevo: sólo actualiza `filters`
+y `suspend` sobre el NIO existente.
 
 Body mínimo del NIO, según `gns3server/schemas/nio.py:26-56`:
 
@@ -75,8 +99,11 @@ Para `PUT`, el handler QEMU sólo aplica `filters` y `suspend` (`qemu_handler.py
 ## Qué significa un 500 del compute
 
 `Client.req()` no lanza excepción por un código HTTP: devuelve `(500, body)`. `body` es un JSON
-con `message` y `status`, o una cadena si no es JSON. Dos casos, según por dónde se llame:
+con `message` y `status`, o una cadena si no es JSON. Tres casos, según por dónde se llame:
 
+- **`GET /nio` inexistente**: ninguno de los handlers del compute 2.2.61 define ese GET. Una
+  petición directa puede terminar en 500; `port_nio()` la evita y devuelve el mapping del cloud
+  o un 405 explícito.
 - **Directo al compute**: `web/route.py` captura la excepción no controlada y responde 500 con
   el traceback de Python en `message`. Es un fallo interno real: bug del servidor, body que
   rompió un handler, permisos, etc.
@@ -86,7 +113,7 @@ con `message` y `status`, o una cadena si no es JSON. Dos casos, según por dón
 
 Regla: mostrar el código y el `message` literales (`_err` en la CLI, `_err_msg` en el MCP), sin
 disfrazar el 500 como éxito ni como un `409` de «captura no iniciada». Los `409` son otra cosa:
-`NodeError` (por ejemplo `VirtualBoxError`/`VMwareError`) y las conflictos de captura se mapean
+`NodeError` (por ejemplo `VirtualBoxError`/`VMwareError`) y los conflictos de captura se mapean
 a 409; un 500 nunca es un estado normal de NIO/captura. Ver
 [Límites controller/compute](LIMITES-CONTROLLER-COMPUTE.md).
 

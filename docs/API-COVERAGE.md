@@ -158,11 +158,14 @@ en [VERIFICACION.md](VERIFICACION.md); pruebas en `tests/test_verify_component.p
 
 | Endpoint | Método de `gns3core` | CLI | MCP | Test |
 |---|---|---|---|---|
-| `GET/PUT/DELETE /v2/computes/local/projects/{id}/{emu}/nodes/{nid}/adapters/{a}/ports/{p}/nio` | `port_nio()`, `_emulator_for()` | `nio get|add|rm` | `gns3_nio` (get/set/delete) | `test_client_nio.py::test_port_nio_cubre_metodos_y_emulador` |
+| `PUT/DELETE /v2/computes/local/projects/{id}/{emu}/nodes/{nid}/adapters/{a}/ports/{p}/nio` | `port_nio()`, `_emulator_for()` | `nio add|rm`; `get` en cloud | `gns3_nio` (set/delete; get en cloud) | `test_client_nio.py::test_port_nio_cubre_metodos_y_emulador`, `test_client_nio.py::test_port_nio_get_cloud_usa_ports_mapping_y_acepta_override` |
 | `POST /…/ports/{p}/start_capture`, `stop_capture` | `port_capture()` | `capture-port … start|stop` | `gns3_port_capture` | `test_client_nio.py::test_port_capture_start_y_stop_mandan_el_body_exacto` |
 | `GET /…/ports/{p}/pcap` | `port_capture(action="pcap")` | `capture-port … pcap` | `gns3_port_capture` (pcap) | `test_client_nio.py::test_port_capture_pcap_devuelve_los_bytes_en_crudo` |
 | `GET /v2/notifications/ws`, `/v2/projects/{id}/notifications/ws` | `notifications_ws_url()` (URL) | `watch` | `gns3_events_url`, `gns3_events` | `test_client_nio.py::test_notifications_ws_url_con_y_sin_proyecto` |
 | `GET /v1/version` | `v1_version()` | `version-v1` | `gns3_status` (version_v1) | `test_client_nio.py::test_consultas_ampliadas_de_compute_y_version` |
+
+`nio get` no llama a `GET /nio`: en cloud reconstruye el NIO desde
+`properties.ports_mapping`; en cualquier otro emulador devuelve 405.
 
 Las acciones masivas, `reset-all` y los cambios de configuración son disruptivos: la CLI exige
 `--yes` o TTY y el MCP `confirm=True`. Las escrituras contra el servidor real no se sondean en
