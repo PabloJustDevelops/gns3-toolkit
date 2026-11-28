@@ -1091,15 +1091,44 @@ class Console:
         return self.run(cmd, **kw)
 
 
+def interaction_error(node: dict, *, monitor: bool,
+                      exec_command: str = "gns3lab exec") -> Optional[str]:
+    """Explica la vía disponible sin recomendar una interfaz inexistente."""
+    name = str(node.get("name") or node.get("node_id") or "?")
+    node_type = str(node.get("node_type") or "").lower()
+    console_type = str(node.get("console_type") or "").lower()
+    sin_interaccion = (
+        f"{name}: el nodo no tiene monitor QEMU ni consola; para cloud usa la API "
+        "(`nio get`, `link list`, properties) o la WebUI"
+    )
+    if monitor:
+        if node_type == "qemu":
+            return None
+        if console_type == "none":
+            return sin_interaccion
+        if console_type == "telnet":
+            return f"{name} no es QEMU ({node.get('node_type')}); usa `{exec_command}`"
+        return (f"{name} no tiene monitor QEMU; consola={console_type or 'none'} "
+                "(no telnet)")
+    if console_type in ("", "telnet"):
+        return None
+    if console_type == "none":
+        return sin_interaccion
+    if node_type == "qemu":
+        return (f"{name} usa consola '{console_type}' (no telnet). "
+                "Para nodos gráficos usa el monitor QEMU: `gns3lab shot`, "
+                "`gns3lab type` o `gns3lab key`.")
+    return f"{name} usa consola '{console_type}' (no telnet)"
+
+
 def console_for(client: Client, pid: str, node: dict) -> Console:
     """Abre la consola telnet del nodo o explica por qué no se puede."""
     ctype = (node.get("console_type") or "").lower()
     port = node.get("console")
     if ctype != "telnet":
-        raise ConsoleError(
-            f"{node['name']} usa consola '{ctype or 'none'}' (no telnet). "
-            f"Para nodos gráficos usa el monitor QEMU: gns3_monitor / `gns3lab key|shot`."
-        )
+        mensaje = interaction_error(node, monitor=False) or (
+            f"{node['name']} usa consola '{ctype or 'none'}' (no telnet)")
+        raise ConsoleError(mensaje)
     if not port:
         full = client.get(f"/v2/projects/{pid}/nodes/{node['node_id']}")
         if full[0] == 200 and isinstance(full[1], dict):
@@ -1237,9 +1266,9 @@ class QemuMonitor:
         lines = [ln for ln in text.split("\n")]
         body = "\n".join(lines[1:]).replace("(qemu) ", "").strip()
         err = None
-        m = re.search(r"(?:Error|error):\s*(.+)", body)
+        m = re.search(r"(?:error:\s*(.+)|(unknown command:\s*.+))", body, re.I)
         if m:
-            err = m.group(1).strip()
+            err = (m.group(1) or m.group(2)).strip()
         return {"cmd": cmd, "output": body, "error": err, "raw_len": len(raw)}
 
     # -- teclas ---------------------------------------------------------------
@@ -1395,8 +1424,11 @@ def _select_verify_node(nodes: list[dict], component: str,
         wanted = "vpcs" if component == "vpcs" else "qemu"
         candidates = [n for n in nodes
                       if str(n.get("node_type") or "").lower() == wanted]
+        qemu_nodes = candidates if component == "qemu" else []
         if component == "qemu":
-            candidates = [n for n in candidates if not _is_pfsense_node(n)]
+            candidates = [n for n in qemu_nodes if not _is_pfsense_node(n)]
+            if qemu_nodes and not candidates:
+                return None, "no hay nodos qemu que no sean pfSense; usa `verify pf`"
         label = wanted
     if node:
         low = node.lower()
@@ -1404,6 +1436,10 @@ def _select_verify_node(nodes: list[dict], component: str,
         candidates = exact or [n for n in candidates
                                if low in str(n.get("name", "")).lower()]
         if not candidates:
+            if component == "qemu" and any(
+                    _is_pfsense_node(n) and low in str(n.get("name", "")).lower()
+                    for n in qemu_nodes):
+                return None, f"nodo '{node}' es pfSense; usa `verify pf`"
             return None, f"nodo '{node}' no encontrado entre los nodos {label}"
     if not candidates:
         return None, f"el proyecto no tiene nodos {label}"

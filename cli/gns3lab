@@ -567,9 +567,11 @@ def ping_ok(text: str) -> bool:
 # comandos
 # --------------------------------------------------------------------------- #
 def cmd_servers(args, conf):
+    todos_vivos = True
     for name in conf.get("servers", {}):
         s = Server(name, conf)
         ok = s.alive()
+        todos_vivos = todos_vivos and ok
         mark = "OK " if ok else "NO "
         extra = ""
         if ok:
@@ -578,7 +580,7 @@ def cmd_servers(args, conf):
             n = len(s.projects())
             extra = f"v{ver}, {n} proyecto(s), auth={'sí' if s.auth else 'no'}"
         print(f"  [{mark}] {name:<8} {s.url:<32} {extra}")
-    return 0
+    return 0 if todos_vivos else 1
 
 
 def cmd_status(args, conf):
@@ -1919,6 +1921,10 @@ def cmd_exec(args, conf):
     if node.get("status") != "started":
         print(f"{node['name']} no está arrancado (status={node.get('status')})", file=sys.stderr)
         return 1
+    error = core.interaction_error(node, monitor=False)
+    if error:
+        print(error, file=sys.stderr)
+        return 1
     try:
         con = core.console_for(c, proj["project_id"], node)
     except core.ConsoleError as e:
@@ -1928,14 +1934,23 @@ def cmd_exec(args, conf):
         ready = con.wait_ready(timeout=args.ready_timeout, expect=args.expect)
         print(f"{proj['name']} / {node['name']}  prompt={ready.get('prompt')!r} "
               f"ready={ready.get('ready')}", file=sys.stderr)
+        if not ready.get("ready"):
+            print(f"{node['name']} no llegó a un prompt de consola; no se enviaron comandos",
+                  file=sys.stderr)
+            return 1
         fails = 0
         for r in con.run_many(args.commands, expect=args.expect, idle=args.idle,
                               timeout=args.timeout, answers=args.answers):
             print(f"$ {r['cmd']}")
             if r["output"]:
                 print(r["output"])
+            fallo = not r.get("ok", True) or bool(r.get("eof"))
             if r["timed_out"]:
                 print(f"  [timeout tras {r['ms']} ms — la salida no se estabilizó]", file=sys.stderr)
+            elif fallo:
+                print("  [comando sin completar: la consola se cerró o no se alcanzó "
+                      "la salida esperada]", file=sys.stderr)
+            if fallo:
                 fails += 1
             print()
         return 1 if fails else 0
@@ -1990,29 +2005,42 @@ def cmd_console(args, conf):
     if node.get("status") != "started":
         print(f"{node['name']} no está arrancado (status={node.get('status')})", file=sys.stderr)
         return 1
+    error = core.interaction_error(node, monitor=False)
+    if error:
+        print(error, file=sys.stderr)
+        return 1
     try:
         con = core.console_for(c, proj["project_id"], node)
     except core.ConsoleError as e:
         print(str(e), file=sys.stderr)
-        print("  consola gráfica: usa `gns3lab shot`, `gns3lab type` o `gns3lab key` "
-              "(el VNC es el último recurso)", file=sys.stderr)
         return 1
     try:
         ready = con.wait_ready(timeout=args.ready_timeout)
         print(f"{proj['name']} / {node['name']}  prompt={ready.get('prompt')!r} "
               f"ready={ready.get('ready')}", file=sys.stderr)
+        if not ready.get("ready"):
+            print(f"{node['name']} no llegó a un prompt de consola; no se enviaron comandos",
+                  file=sys.stderr)
+            return 1
         if args.send:
             fails = 0
             for cmd in args.send:
                 r = con.run(cmd, expect=args.expect, idle=args.idle, timeout=args.timeout)
                 if r["output"]:
                     print(r["output"])
+                fallo = not r.get("ok", True) or bool(r.get("eof"))
                 if r["timed_out"]:
                     print(f"  [timeout tras {r['ms']} ms — la salida no se estabilizó]",
                           file=sys.stderr)
+                elif fallo:
+                    print("  [comando sin completar: la consola se cerró o no se alcanzó "
+                          "la salida esperada]", file=sys.stderr)
+                if fallo:
                     fails += 1
+                    break
             return 1 if fails else 0
 
+        fails = 0
         if sys.stdin.isatty():
             print("escribe comandos; `exit` para salir", file=sys.stderr)
         while True:
@@ -2034,9 +2062,17 @@ def cmd_console(args, conf):
                 return 1
             if r["output"]:
                 print(r["output"])
+            fallo = not r.get("ok", True) or bool(r.get("eof"))
             if r["timed_out"]:
                 print(f"  [timeout tras {r['ms']} ms]", file=sys.stderr)
-        return 0
+            elif fallo:
+                print("  [comando sin completar: la consola se cerró o no se alcanzó "
+                      "la salida esperada]", file=sys.stderr)
+            if fallo:
+                fails += 1
+                if r.get("eof"):
+                    break
+        return 1 if fails else 0
     except KeyboardInterrupt:
         print("\nsalgo", file=sys.stderr)
         return 130
@@ -2046,8 +2082,9 @@ def cmd_console(args, conf):
 
 def _monitor(s: Server, project, node_name) -> "core.QemuMonitor":
     c, proj, node = _core_target(s, project, node_name)
-    if node.get("node_type") != "qemu":
-        raise SystemExit(f"{node['name']} no es QEMU ({node.get('node_type')}); usa `gns3lab exec`")
+    error = core.interaction_error(node, monitor=True)
+    if error:
+        raise SystemExit(error)
     disk = (node.get("properties") or {}).get("hda_disk_image")
     try:
         return core.QemuMonitor.for_node(node_id=node["node_id"], disk=disk)
@@ -2108,10 +2145,11 @@ def cmd_mon(args, conf):
     s = Server(args.server, conf)
     mon = _monitor(s, args.project, args.node)
     try:
-        print(json.dumps(mon.run(" ".join(args.command)), ensure_ascii=False, indent=2))
+        resultado = mon.run(" ".join(args.command))
+        print(json.dumps(resultado, ensure_ascii=False, indent=2))
     finally:
         mon.close()
-    return 0
+    return 1 if resultado.get("error") else 0
 
 
 def cmd_new(args, conf):
@@ -2595,8 +2633,16 @@ def cmd_capture(args, conf):
                   file=sys.stderr)
             return 1
         st2, check = c.get(f"/v2/projects/{pid}/links/{lid}")
-        estado = check.get("capturing") if isinstance(check, dict) else None
-        nombre = check.get("capture_file_name") if isinstance(check, dict) else None
+        if st2 != 200 or not isinstance(check, dict):
+            print(f"no puedo verificar el inicio de captura de {lid[:8]}: "
+                  f"[{st2}] {_err(check)}", file=sys.stderr)
+            return 1
+        estado = check.get("capturing")
+        if estado is not True:
+            print(f"la captura de {lid[:8]} no quedó activa (capturing={estado!r})",
+                  file=sys.stderr)
+            return 1
+        nombre = check.get("capture_file_name")
         print(f"captura iniciada en {lid[:8]} -> capturing={estado} "
               f"({nombre or 'sin nombre'})")
         print(f"  párala con `gns3lab capture {lid[:8]} stop`")
@@ -2610,7 +2656,15 @@ def cmd_capture(args, conf):
                   file=sys.stderr)
             return 1
         st2, check = c.get(f"/v2/projects/{pid}/links/{lid}")
-        estado = check.get("capturing") if isinstance(check, dict) else None
+        if st2 != 200 or not isinstance(check, dict):
+            print(f"no puedo verificar la parada de captura de {lid[:8]}: "
+                  f"[{st2}] {_err(check)}", file=sys.stderr)
+            return 1
+        estado = check.get("capturing")
+        if estado is not False:
+            print(f"la captura de {lid[:8]} sigue activa (capturing={estado!r})",
+                  file=sys.stderr)
+            return 1
         print(f"captura parada en {lid[:8]} -> capturing={estado}")
         return 0
 

@@ -32,6 +32,16 @@ def test_run_rellena_error_con_la_linea_error(hmp_factory):
     assert "Error: invalid key name" in res["output"]
 
 
+def test_run_reconoce_unknown_command_de_hmp(hmp_factory):
+    srv = hmp_factory()
+    srv.responses["comando-inexistente"] = "unknown command: 'comando-inexistente'"
+    with QemuMonitor(srv.port) as mon:
+        res = mon.run("comando-inexistente")
+
+    assert res["error"] == "unknown command: 'comando-inexistente'"
+    assert "unknown command" in res["output"]
+
+
 def test_type_text_traduce_cada_caracter_a_sendkey(hmp_factory):
     srv = hmp_factory()
     with QemuMonitor(srv.port) as mon:
