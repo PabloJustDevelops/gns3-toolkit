@@ -196,6 +196,37 @@ def test_qemu_sin_nodo_qemu_es_accionable(fake_api):
     assert "qemu" in _checks(resultado)["nodo"]["detail"].lower()
 
 
+def test_qemu_solo_con_pfsense_recomienda_verify_pf(fake_api):
+    _setup(fake_api, [_pf_node()])
+
+    resultado = core.verify_component(core.Client(fake_api.url), "lab-prueba", "qemu")
+
+    assert resultado["ok"] is False
+    assert _checks(resultado)["nodo"]["detail"] == (
+        "no hay nodos qemu que no sean pfSense; usa `verify pf`"
+    )
+
+
+def test_qemu_node_pfsense_recomienda_verify_pf(fake_api):
+    _setup(fake_api, [_pf_node()])
+
+    resultado = core.verify_component(
+        core.Client(fake_api.url), "lab-prueba", "qemu", node="pfSense")
+
+    assert resultado["ok"] is False
+    assert "verify pf" in _checks(resultado)["nodo"]["detail"]
+
+
+def test_qemu_node_pfsense_con_otros_qemu_recomienda_verify_pf(fake_api):
+    _setup(fake_api, [_pf_node(), _qemu()])
+
+    resultado = core.verify_component(
+        core.Client(fake_api.url), "lab-prueba", "qemu", node="pfSense")
+
+    assert resultado["ok"] is False
+    assert "verify pf" in _checks(resultado)["nodo"]["detail"]
+
+
 # ───────────────────────────── pfSense ─────────────────────────────
 def test_pf_verde_con_detect_y_config_sin_escribir(fake_api, monkeypatch):
     _setup(fake_api, [_pf_node()])

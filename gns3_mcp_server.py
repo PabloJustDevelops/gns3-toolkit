@@ -1981,17 +1981,21 @@ def gns3_console(
         timeout=timeout,
         ready_timeout=ready_timeout,
     )
-    if isinstance(res, dict) and res.get("error"):
-        return res
     results = res.get("results") or []
     output = "\n".join(r.get("output", "") for r in results if r.get("output"))
-    return {
+    salida = {
         "node": res.get("node"),
         "host": (res.get("console") or {}).get("host"),
         "port": (res.get("console") or {}).get("port"),
         "commands": commands,
         "output": output,
+        "ready": res.get("ready"),
+        "failed": res.get("failed") or [],
+        "ok": res.get("ok", not res.get("failed")),
     }
+    if isinstance(res, dict) and res.get("error"):
+        return {**res, **salida, "ok": False}
+    return salida
 
 
 @mcp.tool
@@ -2513,27 +2517,44 @@ def gns3_exec(
     client = _client()
     proj, err = _pid_or_error(client, project_id, project_name)
     if err:
-        return err
+        return {**err, "ok": False}
     try:
         node_obj = client.find_node(proj["project_id"], node)
     except SystemExit as e:
-        return {"error": str(e)}
+        return {"error": str(e), "ok": False}
     if node_obj.get("status") != "started":
         return {"error": f"{node_obj['name']} no está arrancado (status={node_obj.get('status')}) "
-                         f"→ gns3_nodes(action='start', node=...)"}
+                         f"→ gns3_nodes(action='start', node=...)", "ok": False}
+    error = core.interaction_error(node_obj, monitor=False)
+    if error:
+        return {"error": error, "console_type": node_obj.get("console_type"), "ok": False}
     try:
         con = core.console_for(client, proj["project_id"], node_obj)
     except core.ConsoleError as e:
-        return {"error": str(e), "console_type": node_obj.get("console_type"),
-                "hint": "gns3_monitor(node=..., action='text') para leer la pantalla"}
+        return {"error": str(e), "console_type": node_obj.get("console_type"), "ok": False}
     try:
         ready = con.wait_ready(timeout=ready_timeout) if wait_ready else {"ready": None, "prompt": None}
+        if wait_ready and ready.get("ready") is False:
+            return {
+                "project": proj["name"],
+                "node": node_obj["name"],
+                "console": {"type": node_obj.get("console_type"),
+                            "port": node_obj.get("console"),
+                            "host": node_obj.get("console_host") or "127.0.0.1"},
+                "prompt": ready.get("prompt"),
+                "ready": False,
+                "results": [],
+                "failed": list(commands),
+                "ok": False,
+                "error": f"{node_obj['name']} no llegó a un prompt de consola; no se enviaron comandos",
+            }
         results = con.run_many(list(commands), expect=expect, idle=idle, timeout=timeout,
                                answers=answers, password=password)
     except core.ConsoleError as e:
-        return {"error": str(e), "node": node_obj["name"]}
+        return {"error": str(e), "node": node_obj["name"], "ok": False}
     finally:
         con.close()
+    failed = [r["cmd"] for r in results if not r["ok"]]
     return {
         "project": proj["name"],
         "node": node_obj["name"],
@@ -2542,7 +2563,8 @@ def gns3_exec(
         "prompt": ready.get("prompt"),
         "ready": ready.get("ready"),
         "results": results,
-        "failed": [r["cmd"] for r in results if not r["ok"]],
+        "failed": failed,
+        "ok": not failed,
     }
 
 
@@ -2578,19 +2600,20 @@ def gns3_monitor(
     client = _client()
     proj, err = _pid_or_error(client, project_id, project_name)
     if err:
-        return err
+        return {**err, "ok": False}
     try:
         node_obj = client.find_node(proj["project_id"], node)
     except SystemExit as e:
-        return {"error": str(e)}
-    if node_obj.get("node_type") != "qemu":
-        return {"error": f"{node_obj['name']} no es un nodo QEMU (es {node_obj.get('node_type')}); "
-                         f"usa gns3_exec para consolas telnet"}
+        return {"error": str(e), "ok": False}
+    error = core.interaction_error(node_obj, monitor=True, exec_command="gns3_exec")
+    if error:
+        return {"error": error, "node": node_obj["name"], "ok": False}
     disk = (node_obj.get("properties") or {}).get("hda_disk_image")
     try:
         mon = core.QemuMonitor.for_node(node_id=node_obj["node_id"], disk=disk)
     except RuntimeError as e:
-        return {"error": str(e), "node": node_obj["name"], "status": node_obj.get("status")}
+        return {"error": str(e), "node": node_obj["name"],
+                "status": node_obj.get("status"), "ok": False}
     try:
         action = action.lower()
         out: dict = {"node": node_obj["name"], "monitor_port": mon.port, "action": action}
@@ -2600,24 +2623,26 @@ def gns3_monitor(
             out.update(mon.screendump(dest=dest, scale=scale))
         elif action == "type":
             if text is None:
-                return {"error": "action=type exige text"}
+                return {"error": "action=type exige text", "ok": False}
             out.update(mon.type_text(text, delay=delay))
             out["after"] = core.screen_text(mon, psm=psm, scale=scale).get("ocr", "")[-800:]
         elif action == "key":
             if not keys:
-                return {"error": "action=key exige keys=['ret']"}
+                return {"error": "action=key exige keys=['ret']", "ok": False}
             out.update(mon.sendkey(*keys, delay=delay))
         elif action == "status":
             out.update(mon.run("info status"))
         elif action == "cmd":
             if not text:
-                return {"error": "action=cmd exige text"}
+                return {"error": "action=cmd exige text", "ok": False}
             out.update(mon.run(text))
         elif action == "reset":
             out.update(mon.run("system_reset"))
         else:
-            return _unknown_action(action, ["text", "shot", "type", "key", "status",
-                                            "cmd", "reset"])
+            error = _unknown_action(action, ["text", "shot", "type", "key", "status",
+                                             "cmd", "reset"])
+            return {**error, "ok": False}
+        out["ok"] = not bool(out.get("error"))
         return out
     finally:
         mon.close()
