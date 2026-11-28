@@ -2184,7 +2184,8 @@ def gns3_nio(
     cableado UDP/NAT de un puerto. **Mixta**: get lee; set/delete escriben.
 
     `set` recibe el schema del NIO en `nio` (p. ej. nio_udp). Para cambiar los extremos
-    UDP de un NIO existente, GNS3 exige borrarlo y crearlo de nuevo.
+    UDP de un NIO existente, GNS3 exige borrarlo y crearlo de nuevo. `get` sólo acepta
+    HTTP 200 como éxito; `set` y `delete` conservan sus códigos de escritura.
     """
     action = action.lower()
     if action not in ("get", "set", "delete"):
@@ -2214,7 +2215,8 @@ def gns3_nio(
         )
     except (ConnectionError, RuntimeError) as e:
         return {"error": str(e)}
-    if st not in (200, 201, 204):
+    success = (200,) if action == "get" else (200, 201, 204)
+    if st not in success:
         return _api_error(st, res, f"{action} NIO")
     if action == "delete":
         return {"deleted": True, "node": target["name"], "adapter": adapter, "port": port}

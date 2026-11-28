@@ -2661,7 +2661,7 @@ def cmd_capture(args, conf):
 # NIO, captura por puerto, acciones masivas y eventos en vivo (12 áreas del core)
 # --------------------------------------------------------------------------- #
 def cmd_nio(args, conf):
-    """NIO de un puerto del compute local: get (GET), add (PUT) o rm (DELETE)."""
+    """NIO de un puerto: get sin GET /nio, add (PUT) o rm (DELETE)."""
     s = Server(args.server, conf)
     c, proj = _core_project(s, args.project)
     node = c.find_node(proj["project_id"], args.node)
