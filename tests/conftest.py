@@ -43,7 +43,7 @@ class FakeApi:
         self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), _ApiHandler)
         self._httpd.daemon_threads = True
         self._httpd.owner = self
-        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+        self._thread = threading.Thread(target=self._httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         self._thread.start()
         self.url = f"http://127.0.0.1:{self._httpd.server_address[1]}"
 
@@ -138,7 +138,7 @@ class FakeTelnet:
         # Al cerrar un test el cliente puede irse con datos pendientes: el fallo de
         # escritura del doble es esperado y no debe ensuciar la salida de pytest.
         self._server.handle_error = lambda *args: None
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         self._thread.start()
         self.port = self._server.server_address[1]
 
@@ -213,7 +213,7 @@ class FakeHmp:
         self._server.daemon_threads = True
         self._server.owner = self
         self._server.handle_error = lambda *args: None   # cierre del test, no un fallo
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         self._thread.start()
         self.port = self._server.server_address[1]
 

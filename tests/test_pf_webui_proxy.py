@@ -132,7 +132,7 @@ def _arrancar_upstream(cert, key, destino_externo=""):
     contexto = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     contexto.load_cert_chain(str(cert), str(key))
     servidor.socket = contexto.wrap_socket(servidor.socket, server_side=True)
-    hilo = threading.Thread(target=servidor.serve_forever, daemon=True)
+    hilo = threading.Thread(target=servidor.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     hilo.start()
     return servidor
 
@@ -179,7 +179,7 @@ def puerta(tmp_path, certificado):
     ]
     rutas = modulo.load_profiles(perfiles)
     servidor = modulo.make_server(rutas, "127.0.0.1", 0)
-    hilo = threading.Thread(target=servidor.serve_forever, daemon=True)
+    hilo = threading.Thread(target=servidor.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     hilo.start()
     yield SimpleNamespace(
         modulo=modulo,
@@ -252,7 +252,7 @@ def test_redirect_a_otro_host_no_se_sigue(tmp_path, certificado):
     )
     perfiles = [_perfil(tmp_path, "ejemplo", "pfsense-ejemplo", ajeno.server_address[1])]
     servidor = modulo.make_server(modulo.load_profiles(perfiles), "127.0.0.1", 0)
-    hilo = threading.Thread(target=servidor.serve_forever, daemon=True)
+    hilo = threading.Thread(target=servidor.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     hilo.start()
     try:
         estado, cabeceras, cuerpo = pedir(
