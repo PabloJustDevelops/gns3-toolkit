@@ -383,9 +383,10 @@ class Client:
                  delete: bool = False, compute_id: str = "local") -> tuple[int, Any]:
         """NIO de un puerto: PUT/DELETE en el compute; en cloud, lectura de su mapping.
 
-        GNS3 2.2 no define `GET /nio`. Para cloud se reconstruye desde
-        `properties.ports_mapping`; para cualquier otro emulador se devuelve 405 sin
-        lanzar la petición que termina en un 500 del compute.
+        GNS3 2.2 no define `GET /nio`. Para cloud se devuelve el mapping fiel con
+        `kind="cloud_mapping"` (no es un NIO activo) y sólo se acepta el adapter 0;
+        para cualquier otro emulador se devuelve 405 sin lanzar la petición que termina
+        en un 500 del compute.
         """
         if body is None and not delete:
             detail = self.node_detail(pid, nid) if emulator is None else None
@@ -395,6 +396,8 @@ class Client:
                 emu = emulator
             if emu != "cloud":
                 return 405, "GET /nio no soportado por GNS3 2.2; usa capture-port o la GUI"
+            if adapter != 0:
+                return 400, "el nodo cloud sólo tiene el adapter 0"
             if detail is None:
                 detail = self.node_detail(pid, nid)
             properties = detail.get("properties") if isinstance(detail, dict) else {}
@@ -403,9 +406,7 @@ class Client:
                             if isinstance(item, dict) and item.get("port_number") == port), None)
             if mapping is None:
                 return 404, f"el nodo cloud no tiene el puerto {port}"
-            return 200, {"type": "nio_cloud", "name": mapping.get("name"),
-                         "port_number": mapping.get("port_number"),
-                         "interface": mapping.get("interface")}
+            return 200, {**mapping, "kind": "cloud_mapping"}
 
         emu = emulator or self._emulator_for(pid, nid)
         path = (f"/v2/computes/{compute_id}/projects/{pid}/{emu}/nodes/{nid}"

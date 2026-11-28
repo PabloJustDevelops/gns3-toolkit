@@ -54,7 +54,7 @@ con `/nio` al final sólo para escribir. GNS3 2.2 no define `GET /nio`:
 
 | Llamada | Verbo | Comportamiento real |
 |---|---|---|
-| `body=None`, `delete=False` | sin `GET /nio` | en cloud lee `properties.ports_mapping`; en otros emuladores devuelve 405 |
+| `body=None`, `delete=False` | sin `GET /nio` | en cloud lee `properties.ports_mapping` con `adapter=0`; en otros emuladores devuelve 405 |
 | `body={...}` | `PUT` | actualiza `filters` y `suspend` del NIO |
 | `delete=True` | `DELETE` | borra el NIO |
 
@@ -62,13 +62,21 @@ Para un nodo cloud, `get` consulta `GET /v2/projects/{pid}/nodes/{nid}` y busca 
 `port_number` pedido dentro de `properties.ports_mapping`:
 
 ```json
-{"name": "eth0", "port_number": 0, "type": "ethernet", "interface": "virbr0"}
+{"name": "eth0", "port_number": 0, "type": "udp", "lport": 10000, "rhost": "127.0.0.1", "rport": 20000}
 ```
 
-La respuesta del núcleo es `(200, {"type": "nio_cloud", "name": "eth0", "port_number": 0,
-"interface": "virbr0"})`. Si el puerto no está en el mapping devuelve 404 con
-`el nodo cloud no tiene el puerto N`. El override `emulator="cloud"` fuerza esta lectura,
-pero sigue consultando el detalle del nodo.
+La respuesta conserva todo el mapping y añade `kind="cloud_mapping"`; no es un NIO activo:
+
+```json
+{"kind": "cloud_mapping", "name": "eth0", "port_number": 0, "type": "udp", "lport": 10000, "rhost": "127.0.0.1", "rport": 20000}
+```
+
+`type`, `lport`, `rhost`, `rport` e `interface` se conservan cuando el mapping los incluye.
+
+Si `adapter != 0` devuelve 400 con `el nodo cloud sólo tiene el adapter 0`. Si el puerto no
+está en el mapping devuelve 404 con `el nodo cloud no tiene el puerto N`. El override
+`emulator="cloud"` fuerza esta lectura, pero sigue consultando el detalle del nodo cuando
+`adapter=0`.
 
 Para QEMU, VPCS, Docker y cualquier otro emulador, `get` devuelve
 `(405, "GET /nio no soportado por GNS3 2.2; usa capture-port o la GUI")` sin lanzar el GET

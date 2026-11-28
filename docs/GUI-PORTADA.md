@@ -87,7 +87,7 @@ La última ruta (`idlepc_proposals`) está en el handler `dynamips_vm_handler.py
 
 | Lo que hacías en la GUI | Comando CLI | Tool MCP | Método del núcleo | Endpoint |
 |---|---|---|---|---|
-| Ver el NIO de un puerto | `gns3lab nio get <nodo> --adapter N --port N` | `gns3_nio(action="get", …)` | `port_nio()` † | `GET /v2/projects/{id}/nodes/{nid}` (`properties.ports_mapping`, cloud) |
+| Ver el mapping de un puerto cloud | `gns3lab nio get <nodo> --adapter 0 --port N` | `gns3_nio(action="get", adapter=0, …)` | `port_nio()` † | `GET /v2/projects/{id}/nodes/{nid}` (`properties.ports_mapping`, cloud) |
 | Fijar/borrar el NIO | `gns3lab nio add\|rm <nodo> --adapter N --port N [--nio JSON]` | `gns3_nio(action="set\|delete", …)` | `port_nio()` † | `PUT/DELETE /computes/local/projects/{id}/{emu}/nodes/{nid}/adapters/{a}/ports/{p}/nio` |
 | Capturar un puerto | `gns3lab capture-port <nodo> start\|stop\|pcap --adapter N --port N` | `gns3_port_capture(action="start\|stop\|pcap", …)` | `port_capture()` † | `POST /computes/local/…/ports/{p}/{start_capture\|stop_capture}`, `GET …/pcap` |
 | Arrancar/parar toda la topología | `gns3lab all start\|stop\|suspend\|reload --yes` | `gns3_nodes_bulk(…, confirm=True)` | `nodes_action()` † | `POST /v2/projects/{id}/nodes/{start\|stop\|suspend\|reload}` |

@@ -89,8 +89,7 @@ def test_port_nio_get_qemu_no_hace_get_al_nio(fake_api):
 
 def test_port_nio_get_cloud_usa_ports_mapping_y_acepta_override(fake_api):
     mapping = {"name": "eth0", "port_number": 0, "type": "ethernet", "interface": "virbr0"}
-    expected = (200, {"type": "nio_cloud", "name": "eth0", "port_number": 0,
-                      "interface": "virbr0"})
+    expected = (200, {"kind": "cloud_mapping", **mapping})
     c = Client(fake_api.url)
 
     fake_api.route("GET", NODE_PATH, 200, {
@@ -104,6 +103,30 @@ def test_port_nio_get_cloud_usa_ports_mapping_y_acepta_override(fake_api):
         "node_type": "qemu", "properties": {"ports_mapping": [mapping]},
     })
     assert c.port_nio(PID, NID, 0, 0, emulator="cloud") == expected
+    assert [(r["method"], r["path"]) for r in fake_api.requests] == [("GET", NODE_PATH)]
+
+
+def test_port_nio_get_cloud_conserva_el_mapping_udp(fake_api):
+    mapping = {"name": "eth0", "port_number": 0, "type": "udp", "lport": 10000,
+               "rhost": "127.0.0.1", "rport": 20000, "interface": "virbr0"}
+    fake_api.route("GET", NODE_PATH, 200, {
+        "node_type": "cloud", "properties": {"ports_mapping": [mapping]},
+    })
+
+    assert Client(fake_api.url).port_nio(PID, NID, 0, 0) == (
+        200, {"kind": "cloud_mapping", **mapping})
+    assert [(r["method"], r["path"]) for r in fake_api.requests] == [("GET", NODE_PATH)]
+
+
+def test_port_nio_get_cloud_rechaza_adapter_distinto_de_cero(fake_api):
+    fake_api.route("GET", NODE_PATH, 200, {
+        "node_type": "cloud", "properties": {"ports_mapping": [
+            {"name": "eth0", "port_number": 0, "type": "ethernet", "interface": "virbr0"},
+        ]},
+    })
+
+    assert Client(fake_api.url).port_nio(PID, NID, 1, 0) == (
+        400, "el nodo cloud sólo tiene el adapter 0")
     assert [(r["method"], r["path"]) for r in fake_api.requests] == [("GET", NODE_PATH)]
 
 

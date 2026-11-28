@@ -2180,12 +2180,15 @@ def gns3_nio(
     project_id: Optional[str] = None,
     project_name: Optional[str] = None,
 ) -> Any:
-    """NIO de un puerto del compute: action=get|set|delete. Úsala para ver o rehacer el
-    cableado UDP/NAT de un puerto. **Mixta**: get lee; set/delete escriben.
+    """Úsala para leer el mapping cloud o rehacer el NIO de un puerto (action=get|set|delete).
 
-    `set` recibe el schema del NIO en `nio` (p. ej. nio_udp). Para cambiar los extremos
-    UDP de un NIO existente, GNS3 exige borrarlo y crearlo de nuevo. `get` sólo acepta
-    HTTP 200 como éxito; `set` y `delete` conservan sus códigos de escritura.
+    `get` en cloud devuelve el mapping fiel con `kind="cloud_mapping"`, no un NIO activo,
+    y exige `adapter=0`. En otros emuladores devuelve 405 porque GNS3 2.2 no define
+    `GET /nio`. `get` sólo acepta HTTP 200 como éxito.
+
+    `set` recibe el schema del NIO en `nio` (p. ej. nio_udp) y hace PUT. Para cambiar los
+    extremos UDP de un NIO existente, GNS3 exige borrarlo y crearlo de nuevo. `set` y
+    `delete` conservan sus códigos de escritura.
     """
     action = action.lower()
     if action not in ("get", "set", "delete"):
@@ -2202,7 +2205,8 @@ def gns3_nio(
         target = client.find_node(proj["project_id"], node)
     except (SystemExit, ConnectionError, RuntimeError) as e:
         return {"error": str(e)}
-    bad = _endpoint_error(target, adapter, port)
+    cloud_get = action == "get" and (target.get("node_type") == "cloud" or emulator == "cloud")
+    bad = None if cloud_get else _endpoint_error(target, adapter, port)
     if bad:
         return bad
     try:

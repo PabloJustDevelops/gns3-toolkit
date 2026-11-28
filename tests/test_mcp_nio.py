@@ -31,16 +31,32 @@ def _set_node(api, node_type="qemu", **extra):
     return node
 
 
-def test_get_cloud_devuelve_nio_sin_pedir_get_nio(api):
-    node = _set_node(api, "cloud", properties={"ports_mapping": [
-        {"name": "eth0", "port_number": 0, "type": "ethernet", "interface": "virbr0"},
-    ]})
+def test_get_cloud_devuelve_mapping_sin_pedir_get_nio(api):
+    mapping = {"name": "eth0", "port_number": 0, "type": "udp", "lport": 10000,
+               "rhost": "127.0.0.1", "rport": 20000, "interface": "virbr0"}
+    node = _set_node(api, "cloud", properties={"ports_mapping": [mapping]})
     api.route("GET", NODE_PATH, 200, node)
 
     result = server.gns3_nio(node="NIO1", adapter=0, port=0, action="get", project_id=PID)
 
-    assert result == {"type": "nio_cloud", "name": "eth0", "port_number": 0,
-                      "interface": "virbr0"}
+    assert result == {"kind": "cloud_mapping", **mapping}
+    assert [r["path"] for r in api.requests] == [
+        "/v2/projects", PROJECT_PATH, NODES_PATH, NODE_PATH,
+    ]
+
+
+def test_get_cloud_adapter_1_devuelve_400_con_ports_reales(api):
+    node = _set_node(api, "cloud", ports=[{"adapter_number": 0, "port_number": 0}],
+                     properties={"ports_mapping": [
+                         {"name": "eth0", "port_number": 0, "type": "ethernet",
+                          "interface": "virbr0"},
+                     ]})
+    api.route("GET", NODE_PATH, 200, node)
+
+    result = server.gns3_nio(node="NIO1", adapter=1, port=0, action="get", project_id=PID)
+
+    assert result == {"error": "get NIO falló: [400] el nodo cloud sólo tiene el adapter 0",
+                      "status": 400}
     assert [r["path"] for r in api.requests] == [
         "/v2/projects", PROJECT_PATH, NODES_PATH, NODE_PATH,
     ]

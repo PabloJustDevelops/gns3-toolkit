@@ -2661,7 +2661,7 @@ def cmd_capture(args, conf):
 # NIO, captura por puerto, acciones masivas y eventos en vivo (12 áreas del core)
 # --------------------------------------------------------------------------- #
 def cmd_nio(args, conf):
-    """NIO de un puerto: get sin GET /nio, add (PUT) o rm (DELETE)."""
+    """NIO de un puerto: get cloud (mapping, adapter 0), add (PUT) o rm (DELETE)."""
     s = Server(args.server, conf)
     c, proj = _core_project(s, args.project)
     node = c.find_node(proj["project_id"], args.node)
@@ -5483,13 +5483,15 @@ def main() -> int:
     p.add_argument("--json", action="store_true", help="salida JSON")
 
     # -- NIO, capturas por puerto, acciones masivas y eventos ------------------ #
-    p = sub.add_parser("nio", help="lee, añade o quita el NIO de un puerto del nodo")
-    p.add_argument("action", choices=["get", "add", "rm"])
+    p = sub.add_parser("nio", help="lee el mapping cloud o añade/quita el NIO de un puerto")
+    p.add_argument("action", choices=["get", "add", "rm"],
+                   help="get: mapping cloud (adapter 0); add/rm: NIO del compute")
     p.add_argument("node", help="nombre del nodo")
-    p.add_argument("--adapter", type=int, required=True, help="número de adaptador")
+    p.add_argument("--adapter", type=int, required=True,
+                   help="número de adaptador; get cloud requiere 0")
     p.add_argument("--port", type=int, required=True, help="número de puerto")
     p.add_argument("--nio", help="add: NIO como JSON (p. ej. '{\"type\": \"nio_udp\", ...}')")
-    p.add_argument("--emulator", help="forzar emulador del compute (qemu, vpcs...)")
+    p.add_argument("--emulator", help="forzar emulador del compute (qemu, vpcs, cloud...)")
     p.add_argument("--compute", default="local", help="compute_id (por defecto local)")
     p.add_argument("-p", "--project")
     p.add_argument("--json", action="store_true", help="salida JSON")
