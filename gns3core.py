@@ -381,17 +381,38 @@ class Client:
     def port_nio(self, pid: str, nid: str, adapter: int, port: int,
                  body: Optional[dict] = None, emulator: Optional[str] = None,
                  delete: bool = False, compute_id: str = "local") -> tuple[int, Any]:
-        """NIO de un puerto: la vía de enganche que señaló el REA de ubridge.
+        """NIO de un puerto: PUT/DELETE en el compute; en cloud, lectura de su mapping.
 
-        Estas rutas seSirven en el compute, no en el controller; el proxy las reenvía.
-        Un `500` del compute se devuelve tal cual: es información real, no se disfraza.
+        GNS3 2.2 no define `GET /nio`. Para cloud se reconstruye desde
+        `properties.ports_mapping`; para cualquier otro emulador se devuelve 405 sin
+        lanzar la petición que termina en un 500 del compute.
         """
+        if body is None and not delete:
+            detail = self.node_detail(pid, nid) if emulator is None else None
+            if detail is not None:
+                emu = str(detail.get("node_type") or "qemu") if isinstance(detail, dict) else "qemu"
+            else:
+                emu = emulator
+            if emu != "cloud":
+                return 405, "GET /nio no soportado por GNS3 2.2; usa capture-port o la GUI"
+            if detail is None:
+                detail = self.node_detail(pid, nid)
+            properties = detail.get("properties") if isinstance(detail, dict) else {}
+            mappings = (properties.get("ports_mapping") or []) if isinstance(properties, dict) else []
+            mapping = next((item for item in mappings
+                            if isinstance(item, dict) and item.get("port_number") == port), None)
+            if mapping is None:
+                return 404, f"el nodo cloud no tiene el puerto {port}"
+            return 200, {"type": "nio_cloud", "name": mapping.get("name"),
+                         "port_number": mapping.get("port_number"),
+                         "interface": mapping.get("interface")}
+
         emu = emulator or self._emulator_for(pid, nid)
         path = (f"/v2/computes/{compute_id}/projects/{pid}/{emu}/nodes/{nid}"
                 f"/adapters/{adapter}/ports/{port}/nio")
         if delete:
             return self.delete(path, timeout=120)
-        return self.put(path, body or {}, timeout=120) if body is not None else self.get(path)
+        return self.put(path, body or {}, timeout=120)
 
     def port_capture(self, pid: str, nid: str, adapter: int, port: int, action: str,
                      file_name: Optional[str] = None,
@@ -799,7 +820,7 @@ API_V2_MAP: dict[str, tuple[str, ...]] = {
                   "GET /computes/local/docker/images", "GET /network/interfaces",
                   "GET /network/ports", "POST /ports/udp",
                   "GET /nodes/{nid}/dynamips/auto_idlepc"),
-    "nio_ports": ("GET/PUT/DELETE /computes/local/projects/{id}/{emu}/nodes/{nid}"
+    "nio_ports": ("PUT/DELETE /computes/local/projects/{id}/{emu}/nodes/{nid}"
                   "/adapters/{a}/ports/{p}/nio",
                   "POST /computes/local/projects/{id}/{emu}/nodes/{nid}"
                   "/adapters/{a}/ports/{p}/{start_capture|stop_capture}",
