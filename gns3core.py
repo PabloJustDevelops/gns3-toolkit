@@ -251,6 +251,12 @@ class Client:
             raise SystemExit(f"{self.name}: el servidor no tiene proyectos")
         if needle:
             low = needle.lower()
+            # El nombre exacto (o el id completo) manda: si además existe otro
+            # proyecto que lo contiene como prefijo, no es una ambigüedad.
+            exactos = [p for p in projects
+                       if p["name"].lower() == low or p["project_id"] == needle]
+            if exactos:
+                return exactos[0]
             hits = [p for p in projects
                     if low in p["name"].lower() or p["project_id"].startswith(needle)]
             if not hits:

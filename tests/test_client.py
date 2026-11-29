@@ -186,3 +186,12 @@ def test_match_nodes_por_node_id():
 def test_match_nodes_sin_coincidencias():
     assert _names("SW9") == []
     assert match_nodes(NODES, None) == []
+
+
+def test_resolve_nombre_exacto_gana_sobre_los_prefijos(fake_api):
+    fake_api.set_projects([
+        _project("examen-kit", P1, "opened"),
+        _project("examen-kit-replica", P2),
+        _project("examen-kit-opencode-20261129", P3),
+    ])
+    assert Client(fake_api.url).resolve_project("examen-kit")["project_id"] == P1
