@@ -928,6 +928,7 @@ class Console:
         self.sock = socket.create_connection((host, self.port), timeout=timeout)
         self.sock.settimeout(0.2)
         self.prompt: Optional[str] = None
+        self._prompt_from_tail = False
         self.closed = False
 
     # -- ciclo de vida -------------------------------------------------------
@@ -993,6 +994,7 @@ class Console:
             tail = text[-800:]
             if expect and re.search(expect, tail):
                 self.prompt = expect
+                self._prompt_from_tail = False
                 return {"ready": True, "prompt": expect, "output": text}
             if "GNU GRUB" in tail and grub < grub_retries:
                 self.send("\n")
@@ -1002,6 +1004,7 @@ class Console:
             m = PROMPT_TAIL.search(tail)
             if m:
                 self.prompt = m.group(1).strip()
+                self._prompt_from_tail = True
                 return {"ready": True, "prompt": self.prompt, "output": text}
         return {"ready": False, "prompt": None, "output": text}
 
@@ -1076,11 +1079,24 @@ class Console:
                 "timed_out": timed_out, "ms": ms, "more_pages": more_hits}
 
     def run_many(self, cmds: list[str], **kw) -> list[dict]:
-        """Ejecuta en cadena compartiendo sesión: `set pcname`, `ip dhcp`, `show ip`."""
+        """Ejecuta en cadena compartiendo sesión: `set pcname`, `ip dhcp`, `show ip`.
+
+        Si `wait_ready` aprendió un prompt, cada comando espera un prompt antes de
+        devolverlo e `idle` no corta esa espera; `timeout` sigue siendo el límite.
+        Con un `expect` personalizado o sin prompt conocido, se conserva la lectura
+        por `expect`/quietud.
+        """
         expect = kw.pop("expect", None)
+        idle = kw.pop("idle", 0.9)
         res = []
         for c in cmds:
-            r = self.run(c, expect=expect, **kw)
+            # La quietud puede cortar un DORA antes del prompt y cruzar el siguiente
+            # comando. Si ya conocemos el prompt, sincronizamos cada respuesta con él
+            # y dejamos que sea el timeout, no idle, quien acote la espera.
+            wait_for_prompt = not expect and bool(self.prompt) and self._prompt_from_tail
+            command_expect = PROMPT_TAIL.pattern if wait_for_prompt else expect
+            command_idle = max(idle, kw.get("timeout", 20.0) + 1.0) if wait_for_prompt else idle
+            r = self.run(c, expect=command_expect, idle=command_idle, **kw)
             res.append(r)
             if not r["ok"] or r["eof"]:
                 break
