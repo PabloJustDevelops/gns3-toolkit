@@ -183,6 +183,52 @@ def test_run_deja_de_paginar_tras_200_paginas(telnet_factory, monkeypatch, stub_
 
 
 # ──────────────────────────────── run_many ────────────────────────────────
+def test_run_many_no_cruza_el_dora_asincrono_con_show_ip(telnet_factory):
+    salida_show = (
+        b"NAME       IP/MASK          GATEWAY\r\n"
+        b"PC1        192.168.10.100/24 192.168.10.1\r\n"
+        b"PC1> "
+    )
+
+    def on_line(line):
+        if line == "ip dhcp":
+            return [b"DD\r\n", b"ORA\r\nPC1> "]
+        if line == "show ip":
+            return salida_show
+        return b"PC1> "
+
+    srv = telnet_factory(on_connect=BANNER, on_line=on_line, chunk_delay=1.0)
+    with _open(srv) as con:
+        assert con.wait_ready(timeout=5)["ready"] is True
+        res = con.run_many(["ip dhcp", "show ip"], timeout=5, idle=0.0)
+
+    assert [r["cmd"] for r in res] == ["ip dhcp", "show ip"]
+    assert res[1]["output"] == (
+        "NAME       IP/MASK          GATEWAY\n"
+        "PC1        192.168.10.100/24 192.168.10.1"
+    )
+    assert res[0]["output"] == "DD\nORA"
+
+
+def test_run_many_conserva_idle_con_un_expect_personalizado_de_wait_ready(telnet_factory):
+    def on_line(line):
+        if line == "":
+            return b"LISTO\r\n"
+        if line == "show ip":
+            return b"IP/MASK : 192.168.10.100/24\r\n"
+        return b""
+
+    srv = telnet_factory(on_line=on_line)
+    with _open(srv) as con:
+        ready = con.wait_ready(timeout=2, expect="LISTO")
+        res = con.run_many(["show ip"], timeout=1, idle=0.01)
+
+    assert ready["ready"] is True
+    assert res[0]["ok"] is True
+    assert res[0]["timed_out"] is False
+    assert res[0]["output"] == "IP/MASK : 192.168.10.100/24"
+
+
 def test_run_many_encadena_y_para_al_primer_timeout(telnet_factory):
     def on_line(line):
         if line == "uno":

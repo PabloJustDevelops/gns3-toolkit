@@ -15,6 +15,7 @@ import json
 import socket
 import socketserver
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -120,6 +121,8 @@ class FakeTelnet:
 
     - `on_connect`: bytes nada más aceptar la conexión.
     - `on_line(line)`: respuesta a una línea completa (sin el `\\n`).
+    - `on_line(line)` también acepta una lista de bytes para simular una respuesta
+      troceada, con `chunk_delay` segundos entre fragmentos.
     - `on_space()`: respuesta a un espacio suelto (paginación `--More--`).
     - `echo`: si True, devuelve la línea tecleada antes de la respuesta.
     - `lines` / `spaces`: lo que recibió, para las aserciones.
@@ -130,6 +133,7 @@ class FakeTelnet:
         self.on_line = lambda line: b""
         self.on_space = lambda: b""
         self.echo = True
+        self.chunk_delay = 0.0
         self.lines: list[str] = []
         self.spaces = 0
         self._server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _TelnetHandler)
@@ -164,7 +168,12 @@ class _TelnetHandler(socketserver.StreamRequestHandler):
                     owner.lines.append(line)
                     if owner.echo:
                         self._send((line + "\r\n").encode())
-                    self._send(owner.on_line(line))
+                    response = owner.on_line(line)
+                    chunks = response if isinstance(response, (list, tuple)) else [response]
+                    for index, chunk in enumerate(chunks):
+                        self._send(chunk)
+                        if index + 1 < len(chunks):
+                            time.sleep(owner.chunk_delay)
                 elif byte == 0x20 and not buf:        # espacio suelto: paginar
                     owner.spaces += 1
                     self._send(owner.on_space())
