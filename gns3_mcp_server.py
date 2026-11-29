@@ -2597,6 +2597,8 @@ def gns3_monitor(
     scale: int = 2,
     psm: int = 4,
     delay: float = 0.08,
+    verify: Optional[bool] = None,
+    settle: float = 0.3,
 ) -> dict:
     """Canal HMP del nodo QEMU, pantalla real y teclas sin VNC: Úsala para menús y pantallas
     gráficas; para consola telnet usa `gns3_exec`.
@@ -2613,6 +2615,15 @@ def gns3_monitor(
 
     Este es el sustituto del VNC: `screendump` no pierde teclas y `sendkey` no depende
     del foco de la ventana. El OCR lee a escala x2 con psm 4 (x1 confunde `w`/`u`).
+
+    HMP no confirma cada `sendkey`: su eco es del comando, no de lo que hizo el guest.
+    `key` verifica por defecto comparando la pantalla antes/después (`settle` segundos
+    de espera) y reenvía una vez si no cambió; el campo `retried` lo indica. Pasa
+    `verify=False` si la tecla es sensible a duplicados o quieres el camino rápido.
+    `type` NO verifica salvo que pases `verify=True`: devuelve `unverified` con los
+    caracteres que no cambiaron la pantalla, pero no los reenvía (repetir una letra
+    puede duplicarla). Si un comando sale raro —dos líneas fusionadas, un `1` que
+    llegó como `l`— reenvía `ret`/`type` y comprueba el resultado con `text`.
     """
     client = _client()
     proj, err = _pid_or_error(client, project_id, project_name)
@@ -2641,12 +2652,15 @@ def gns3_monitor(
         elif action == "type":
             if text is None:
                 return {"error": "action=type exige text", "ok": False}
-            out.update(mon.type_text(text, delay=delay))
+            out.update(mon.type_text(text, delay=delay, verify=bool(verify),
+                                     settle=settle))
             out["after"] = core.screen_text(mon, psm=psm, scale=scale).get("ocr", "")[-800:]
         elif action == "key":
             if not keys:
                 return {"error": "action=key exige keys=['ret']", "ok": False}
-            out.update(mon.sendkey(*keys, delay=delay))
+            out.update(mon.sendkey(*keys, delay=delay,
+                                   verify=True if verify is None else verify,
+                                   settle=settle))
         elif action == "status":
             out.update(mon.run("info status"))
         elif action == "cmd":
