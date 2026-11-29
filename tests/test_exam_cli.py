@@ -377,3 +377,16 @@ def test_examen_verify_enlace_prometido_ausente(monkeypatch, capsys):
     assert result != 0
     assert payload["checks"].get("links") is False, payload["checks"]
     assert "PC2" in "\n".join(payload["problems"])
+
+
+def test_examen_verify_acepta_lan_en_cualquier_puerto_del_switch(monkeypatch, capsys):
+    """El kit real entra por SW1:0/3; el puerto 0 es el troncal a SW2."""
+    links = list(_KIT_LINKS_OK)
+    links[1] = _link("n-pf", 1, 0, "n-sw", 0, 3)
+    c = _VerifyFakeC(_kit_vlan(links=links)[0], links)
+    monkeypatch.setattr(cli.core, "console_for",
+                        lambda *a, **k: (_ for _ in ()).throw(cli.core.ConsoleError("sin consola")))
+    cli._examen_verify(_args("verify", json=True), {}, c, "Kit de examen")
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["checks"].get("links") is True, payload["checks"]
+    assert not any("LAN PF1<->SW1" in p for p in payload["problems"])

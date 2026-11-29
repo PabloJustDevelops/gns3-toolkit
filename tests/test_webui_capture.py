@@ -522,3 +522,19 @@ def test_cli_webui_no_disponible_delega_fallback_en_consola(
     assert "HTTPS no responde" in captured.err
     assert llamadas == [(monitor, "reglas", str(tmp_path), "PF1")]
     assert monitor.closed is True
+
+
+def test_validar_navegacion_acepta_puerto_443_implicito_en_la_url_final():
+    """Chromium quita `:443` de la URL canónica; no es una navegación extraña."""
+    pedida = "https://192.0.2.1:443/interfaces.php"
+    pagina = SimpleNamespace(url="https://192.0.2.1/interfaces.php")
+    respuesta = SimpleNamespace(status=200)
+    webui.WebUICapture._validar_navegacion(pagina, respuesta, pedida)
+
+
+def test_validar_navegacion_rechaza_otro_puerto():
+    pedida = "https://192.0.2.1:443/interfaces.php"
+    pagina = SimpleNamespace(url="https://192.0.2.1:8443/interfaces.php")
+    respuesta = SimpleNamespace(status=200)
+    with pytest.raises(webui.WebUIUnavailable, match="navegación inesperada"):
+        webui.WebUICapture._validar_navegacion(pagina, respuesta, pedida)

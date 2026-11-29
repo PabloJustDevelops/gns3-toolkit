@@ -3875,8 +3875,10 @@ def _examen_links_vlan(nodes: list[dict], links: list[dict]) -> tuple[bool, bool
         requeridos.append(("WAN PF1<->NAT1",
                            hay("PF1", "NAT1", 0, 0, 0, 0)))
     if {"PF1", "SW1"} <= nombres:
+        # El puerto del switch es configuración de VLAN, no identidad del enlace:
+        # el kit de examen usa SW1:0/3 para LAN y SW1:0/0 para el troncal.
         requeridos.append(("LAN PF1<->SW1",
-                           hay("PF1", "SW1", 1, 0, 0, 0)))
+                           hay("PF1", "SW1", 1, 0, 0, None)))
     if {"PC1", "SW1"} <= nombres:
         requeridos.append(("PC1->SW1", hay("PC1", "SW1", 0, 0, 0, None)))
     if {"PC2", "SW1"} <= nombres:
