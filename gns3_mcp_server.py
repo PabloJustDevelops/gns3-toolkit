@@ -2693,12 +2693,15 @@ def gns3_node_edit(
     action:
       create      — con `template` (nombre/id) o sin él: `node_type` + `properties`
                     (p. ej. qemu con hda_disk_image apuntando a un qcow2 ya instalado).
-      update      — aplica `properties`, `ports_mapping`, `symbol` y/o `name` al nodo.
+                    Si `name` va vacío, `node` se usa como nombre del nodo.
+      update      — aplica `properties`, `ports_mapping`, `symbol` y/o `name` al nodo;
+                    devuelve el nombre resultante.
       delete      — borra el nodo.
       duplicate   — clona el nodo existente (nuevo node_id + disco enlazado).
       clone_disk  — copia `disk_image` (o el del nodo) a `new_disk` en images/QEMU y
                     repunta el nodo para no compartir disco entre nodos.
-      switch      — atajo: `ports_mapping` como lista de dicts {name,type,vlan}.
+      switch      — atajo: `ports_mapping` como lista de dicts {name,type,vlan};
+                    añade `port_number` (índice) a las entradas que no lo traigan.
       disk-resize — amplía el disco del nodo QEMU a `size` MiB; exige `confirm=True`.
       links       — enlaces conectados al nodo.
       idlepc      — valor idlepc automático; con `proposals=True`, las propuestas.
@@ -2716,6 +2719,7 @@ def gns3_node_edit(
     pid = proj["project_id"]
 
     if action == "create":
+        create_name = name or node       # `node` es alias de `name` cuando falta
         chosen_symbol = symbol
         if template:
             tpls = _mcp_templates(client)
@@ -2728,7 +2732,7 @@ def gns3_node_edit(
         else:
             if not (node_type and properties):
                 return {"error": "create sin plantilla exige node_type y properties"}
-            body = {"name": name or f"{node_type}-{int(time.time())%10000}",
+            body = {"name": create_name or f"{node_type}-{int(time.time())%10000}",
                     "node_type": node_type, "compute_id": "local", "x": x, "y": y,
                     "properties": properties}
         if chosen_symbol is not None:
@@ -2744,8 +2748,9 @@ def gns3_node_edit(
             msg = res.get("message") if isinstance(res, dict) else res
             return {"error": f"no se pudo crear: [{st}] {msg}"}
         cambios: dict = {}
-        if template and name and isinstance(res, dict) and res.get("name") != name:
-            cambios["name"] = name
+        if (template and create_name and isinstance(res, dict)
+                and res.get("name") != create_name):
+            cambios["name"] = create_name
         if template and chosen_symbol is not None:
             cambios["symbol"] = chosen_symbol
         if cambios:
@@ -2821,6 +2826,11 @@ def gns3_node_edit(
         if props:
             body["properties"] = props
         if ports_mapping is not None:
+            if action == "switch":
+                ports_mapping = [
+                    dict(p, port_number=i) if "port_number" not in p else p
+                    for i, p in enumerate(ports_mapping)
+                ]
             body.setdefault("properties", {})["ports_mapping"] = ports_mapping
         if symbol:
             body["symbol"] = symbol
@@ -2832,8 +2842,9 @@ def gns3_node_edit(
         if st not in (200, 201):
             msg = res.get("message") if isinstance(res, dict) else res
             return {"error": f"update falló: [{st}] {msg}"}
-        return {"updated": True, "node": target["name"],
-                "properties": (res or {}).get("properties", {})}
+        resultado = res or {}
+        return {"updated": True, "node": resultado.get("name", target["name"]),
+                "properties": resultado.get("properties", {})}
 
     if action == "clone_disk":
         src_name = disk_image or (target.get("properties") or {}).get("hda_disk_image")
