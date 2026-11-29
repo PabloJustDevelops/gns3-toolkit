@@ -1272,23 +1272,61 @@ class QemuMonitor:
         return {"cmd": cmd, "output": body, "error": err, "raw_len": len(raw)}
 
     # -- teclas ---------------------------------------------------------------
-    def sendkey(self, *keys: str, delay: float = 0.06) -> dict:
-        """Manda teclas por nombre HMP (`ret`, `shift-2`, `a`)."""
+    def _screen_digest(self) -> Optional[str]:
+        """Huella de la pantalla actual; None si no se puede capturar.
+
+        El HMP no confirma `sendkey` (sólo devuelve el prompt), así que la única
+        señal de que la tecla llegó al guest es que el framebuffer cambie.
+        """
+        with tempfile.TemporaryDirectory(prefix="gns3-key-") as tmp:
+            shot = self.screendump(dest=str(Path(tmp) / "screen.png"), scale=0)
+            if shot.get("error"):
+                return None
+            try:
+                return hashlib.sha256(Path(shot["path"]).read_bytes()).hexdigest()
+            except OSError:
+                return None
+
+    def sendkey(self, *keys: str, delay: float = 0.06, verify: bool = False,
+                settle: float = 0.3) -> dict:
+        """Manda teclas por nombre HMP (`ret`, `shift-2`, `a`).
+
+        Con `verify=True` compara la pantalla antes y después de cada tecla y
+        reenvía una vez la que no cambió nada (pérdida intermitente de `ret`).
+        """
         out = []
+        retried = []
         for k in keys:
+            before = self._screen_digest() if verify else None
             self.sock.sendall(f"sendkey {k}\n".encode())
             time.sleep(delay)
             out.append(self._read(0.08))
-        return {"sent": list(keys)}
+            if verify:
+                time.sleep(settle)
+                after = self._screen_digest()
+                if before is not None and after is not None and after == before:
+                    self.sock.sendall(f"sendkey {k}\n".encode())
+                    time.sleep(delay)
+                    out.append(self._read(0.08))
+                    retried.append(k)
+        res = {"sent": list(keys)}
+        if verify:
+            res["retried"] = retried
+        return res
 
-    def type_text(self, text: str, delay: float = 0.08, wake: bool = True) -> dict:
+    def type_text(self, text: str, delay: float = 0.08, wake: bool = True,
+                  verify: bool = False, settle: float = 0.3) -> dict:
         """Escribe un texto traduciendo cada carácter a `sendkey`.
 
         Con `wake` manda antes un `sendkey shift`: la consola del invitado duerme tras
         un rato sin entrada y se come la primera tecla, con lo que el primer carácter
         se pierde en silencio (el menú se queda como estaba).
+
+        Con `verify=True` devuelve en `unverified` los caracteres que no cambiaron
+        la pantalla. No los reenvía: repetir una letra puede duplicarla.
         """
         unknown = []
+        unverified = []
         sent = 0
         if wake:
             self.sock.sendall(b"sendkey shift\n")
@@ -1299,11 +1337,20 @@ class QemuMonitor:
             if not k:
                 unknown.append(ch)
                 continue
+            before = self._screen_digest() if verify else None
             self.sock.sendall(f"sendkey {k}\n".encode())
             sent += 1
             time.sleep(delay)
+            if verify:
+                time.sleep(settle)
+                after = self._screen_digest()
+                if before is not None and after is not None and after == before:
+                    unverified.append(ch)
         self._read(0.2)
-        return {"typed": text, "keys_sent": sent, "unknown": unknown}
+        res = {"typed": text, "keys_sent": sent, "unknown": unknown}
+        if verify:
+            res["unverified"] = unverified
+        return res
 
     def screendump(self, dest: Optional[str] = None, scale: int = 0) -> dict:
         """Captura el framebuffer real y la deja en PNG (PPM -> PNG con Pillow)."""
