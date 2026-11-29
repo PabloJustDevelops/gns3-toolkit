@@ -162,7 +162,13 @@ class WebUICapture:
         if final.path.lower().rstrip("/").rsplit("/", 1)[-1] in {"login", "login.php"}:
             raise WebUIUnavailable(f"navegación a {url} redirigida al login de pfSense")
         esperado = urlsplit(url)
-        if final.path != esperado.path or (final.netloc and final.netloc != esperado.netloc):
+        # Chromium devuelve la URL canónica sin el puerto por defecto: la petición
+        # `https://host:443/x` se lee como `https://host/x`. Comparar `netloc`
+        # literalmente rechaza toda navegación válida en el puerto 443.
+        puerto_final = final.port or 443
+        puerto_esperado = esperado.port or 443
+        if (final.path != esperado.path or final.hostname != esperado.hostname
+                or puerto_final != puerto_esperado):
             raise WebUIUnavailable(
                 f"navegación inesperada al abrir {url}: {final.geturl() or 'sin URL'}")
 
