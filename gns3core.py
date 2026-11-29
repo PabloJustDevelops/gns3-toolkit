@@ -510,6 +510,10 @@ class Client:
         st, body = self.get(f"/v2/projects/{pid}/drawings")
         return body if st == 200 and isinstance(body, list) else []
 
+    def drawings_strict(self, pid: str) -> list[dict]:
+        """Igual que `drawings`, pero un error HTTP no se disfraza de «sin notas»."""
+        return self.json_list_or_die(f"/v2/projects/{pid}/drawings", "drawings")
+
     def drawing_create(self, pid: str, body: dict) -> tuple[int, Any]:
         return self.post(f"/v2/projects/{pid}/drawings", body)
 
@@ -546,6 +550,11 @@ class Client:
     def node_links(self, pid: str, nid: str) -> list[dict]:
         st, body = self.get(f"/v2/projects/{pid}/nodes/{nid}/links")
         return body if st == 200 and isinstance(body, list) else []
+
+    def node_links_strict(self, pid: str, nid: str) -> list[dict]:
+        """Igual que `node_links`, pero un 500 no se disfraza de «0 enlaces»."""
+        return self.json_list_or_die(f"/v2/projects/{pid}/nodes/{nid}/links",
+                                     "enlaces del nodo")
 
     def node_idlepc(self, pid: str, nid: str, proposals: bool = False) -> tuple[int, Any]:
         action = "idlepc_proposals" if proposals else "auto_idlepc"
@@ -588,6 +597,17 @@ class Client:
         st, body = self.get(f"/v2/computes/{compute_id}/projects/{pid}/files")
         if st != 200 or not isinstance(body, list):
             return []
+        return self._project_file_rows(body, prefix)
+
+    def project_file_list_strict(self, pid: str, compute_id: str = "local",
+                                 prefix: Optional[str] = None) -> list[dict]:
+        """Igual que `project_file_list`, pero un 500 no se disfraza de lista vacía."""
+        body = self.json_list_or_die(
+            f"/v2/computes/{compute_id}/projects/{pid}/files", "ficheros del proyecto")
+        return self._project_file_rows(body, prefix)
+
+    @staticmethod
+    def _project_file_rows(body: list, prefix: Optional[str]) -> list[dict]:
         pref = (prefix or "").lstrip("/")
         files = []
         for item in body:
