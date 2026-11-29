@@ -809,23 +809,40 @@ def _lab_capture_call(labspec, function, *args, **kwargs) -> tuple[int, str]:
 
 
 def _pfsense_node(project_id: Optional[str], project_name: Optional[str],
-                  node: Optional[str]) -> tuple[Optional[dict], Optional[dict]]:
-    """Localiza un único pfSense sin abrir el proyecto ni usar SSH."""
+                  node: Optional[str]) -> tuple[Optional[dict], Optional[dict], dict]:
+    """Localiza un único pfSense sin abrir el proyecto ni usar SSH.
+
+    Si el nombre no coincide, busca el disco ``hda_disk_image``: en los labs de
+    examen los cortafuegos se llaman PF1/PFS2 pero usan imágenes pfSense-*.qcow2.
+    """
     pid, _ = _resolve_project(project_id, project_name)
     if not pid:
-        return None, _project_missing(project_id, project_name)
+        return None, _project_missing(project_id, project_name), {}
     nodes = _nodes(pid)
     if node:
         matches = _match_nodes(nodes, node)
     else:
         matches = [n for n in nodes if "pfsense" in str(n.get("name", "")).casefold()]
+    info: dict = {}
+    if not matches and not node:
+        by_disk = [n for n in nodes
+                   if "pfsense" in str((n.get("properties") or {})
+                                       .get("hda_disk_image") or "").casefold()]
+        if by_disk:
+            candidatos = sorted(by_disk, key=lambda n: str(n.get("name", "")).casefold())
+            nombres = [str(n.get("name", "")) for n in candidatos]
+            info = {"node": nombres[0], "matched_by": "hda_disk_image"}
+            if len(candidatos) > 1:
+                info["note"] = (f"varios nodos con disco pfSense ({', '.join(nombres)}); "
+                                f"se elige {nombres[0]} por orden de nombre")
+            matches = candidatos[:1]
     if not matches:
         return None, {"error": "no se encontró el nodo pfSense",
-                      "available": [n.get("name") for n in nodes]}
+                      "available": [n.get("name") for n in nodes]}, info
     if len(matches) > 1:
         return None, {"error": "hay varios nodos pfSense; indica node",
-                      "candidates": [n.get("name") for n in matches]}
-    return matches[0], None
+                      "candidates": [n.get("name") for n in matches]}, info
+    return matches[0], None, info
 
 
 def gns3_pfsense(action: str = "status", project_id: Optional[str] = None,
@@ -851,7 +868,7 @@ def gns3_pfsense(action: str = "status", project_id: Optional[str] = None,
         return {"ok": False, "data": None, "error": str(e)}
 
     if action == "detect":
-        target, error = _pfsense_node(project_id, project_name, node)
+        target, error, match_info = _pfsense_node(project_id, project_name, node)
         if error:
             return error
         try:
@@ -859,7 +876,7 @@ def gns3_pfsense(action: str = "status", project_id: Optional[str] = None,
         except Exception as e:
             return {"error": str(e) or type(e).__name__}
         adapter_type = (target.get("properties") or {}).get("adapter_type")
-        return {**detected, "adapter_type": adapter_type}
+        return {**detected, "adapter_type": adapter_type, **match_info}
 
     methods = {
         "status": "status",
