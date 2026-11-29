@@ -2812,12 +2812,9 @@ def gns3_node_edit(
 
     if action == "links":
         try:
-            links = client.node_links(pid, nid)
-        except ConnectionError as e:
-            return {"error": str(e)}
-        links, list_error = _verified_list(client, f"/v2/projects/{pid}/nodes/{nid}/links",
-                                           links, "listar enlaces del nodo")
-        return list_error if list_error else links
+            return client.node_links_strict(pid, nid)
+        except (ConnectionError, RuntimeError) as e:
+            return {"ok": False, "error": str(e)}
 
     if action == "idlepc":
         try:
@@ -2984,9 +2981,9 @@ def gns3_drawings(
 
     if action == "list":
         try:
-            res = client.json_list_or_die(f"/v2/projects/{pid}/drawings", "drawings")
+            res = client.drawings_strict(pid)
         except (ConnectionError, RuntimeError) as e:
-            return {"error": str(e)}
+            return {"ok": False, "error": str(e)}
         return res
 
     if action == "clear":
@@ -3297,10 +3294,10 @@ def gns3_project_file_list(
     if err:
         return err
     try:
-        return client.project_file_list(proj["project_id"], compute_id=compute_id,
-                                        prefix=prefix)
-    except ConnectionError as e:
-        return {"error": str(e)}
+        return client.project_file_list_strict(proj["project_id"], compute_id=compute_id,
+                                               prefix=prefix)
+    except (ConnectionError, RuntimeError) as e:
+        return {"ok": False, "error": str(e)}
 
 
 def _pat_match(value: Any, pattern: Optional[str]) -> bool:

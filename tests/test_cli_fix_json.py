@@ -185,6 +185,9 @@ class FakeDeleteCore:
     def drawings(self, _pid):
         return [{"drawing_id": "draw-1", "x": 0, "y": 0, "svg": "<svg/>"}]
 
+    def drawings_strict(self, pid):
+        return self.drawings(pid)
+
     def drawing_delete(self, _pid, did):
         self.deleted.append(did)
         return 204, {}

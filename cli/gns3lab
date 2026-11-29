@@ -689,6 +689,15 @@ def _core_call(fn, *a, **kw):
         raise SystemExit(f"fallo de conexión con el servidor: {e}")
 
 
+def _core_list_strict(fn, *a, **kw):
+    """Listado estricto: un error HTTP se imprime literal y no parece lista vacía."""
+    try:
+        return _core_call(fn, *a, **kw)
+    except RuntimeError as e:
+        print(str(e), file=sys.stderr)
+        return None
+
+
 COMPUTE_FIELDS = ("compute_id", "name", "connected", "protocol", "host", "port", "user",
                   "cpu_usage_percent", "memory_usage_percent", "last_error")
 
@@ -2215,7 +2224,9 @@ def cmd_node(args, conf):
             raise SystemExit(f"{act} exige el nombre del nodo")
         node = c.find_node(pid, args.node)
         if act == "links":
-            enlaces = _core_call(c.node_links, pid, node["node_id"])
+            enlaces = _core_list_strict(c.node_links_strict, pid, node["node_id"])
+            if enlaces is None:
+                return 1
             if args.json:
                 _json_out({"node": node["name"], "count": len(enlaces), "links": enlaces})
                 return 0
@@ -2425,6 +2436,12 @@ def cmd_upload(args, conf):
         if r.returncode == 0:
             payload = tmp
             print(f"  -> {tmp.stat().st_size/2**20:.0f} MB")
+        else:
+            tmp.unlink(missing_ok=True)
+            print(f"qemu-img convert falló: {r.stderr.strip()}", file=sys.stderr)
+            print("  usa --no-compress para subir el original sin comprimir",
+                  file=sys.stderr)
+            return 1
     try:
         data = payload.read_bytes()
         print(f"subiendo {name} ({len(data)/2**20:.0f} MB)")
@@ -2461,7 +2478,9 @@ def cmd_draw(args, conf):
     act = palabras[0].lower() if palabras else "list"
 
     if act in ("list", "ls"):
-        notas = c.drawings(pid)
+        notas = _core_list_strict(c.drawings_strict, pid)
+        if notas is None:
+            return 1
         if not notas:
             print("  sin notas")
             return 0
@@ -2475,7 +2494,10 @@ def cmd_draw(args, conf):
         if len(palabras) < 2:
             raise SystemExit(f"{act} exige el drawing_id "
                              "(míralos con `gns3lab draw list`)")
-        nota = _resolve_id(c.drawings(pid), palabras[1], "drawing_id", "nota")
+        notas = _core_list_strict(c.drawings_strict, pid)
+        if notas is None:
+            return 1
+        nota = _resolve_id(notas, palabras[1], "drawing_id", "nota")
         did = nota["drawing_id"]
         if act == "rm":
             if not _confirm(args, f"borrar la nota {did[:8]}"):
@@ -2485,7 +2507,10 @@ def cmd_draw(args, conf):
                 print(f"no se pudo borrar la nota {did[:8]}: [{st}] {_err(res)}",
                       file=sys.stderr)
                 return 1
-            print(f"nota {did[:8]} borrada; quedan {len(c.drawings(pid))}")
+            quedan = _core_list_strict(c.drawings_strict, pid)
+            if quedan is None:
+                return 1
+            print(f"nota {did[:8]} borrada; quedan {len(quedan)}")
             return 0
         body = _set_body(args.set)
         if not body:
@@ -2974,6 +2999,9 @@ def cmd_watch(args, conf):
         print(f"URL: {url}", file=sys.stderr)
         return 1
     eventos = 0
+    rc = 0
+    cerrado = False
+    faltan = 0.0
     try:
         while time.monotonic() < deadline:
             sock.settimeout(max(0.05, deadline - time.monotonic()))
@@ -2985,7 +3013,16 @@ def cmd_watch(args, conf):
                 print(f"error WS: {type(e).__name__}: {e}", file=sys.stderr)
                 return 1
             if texto is None:
-                print("servidor cerró el canal WebSocket", file=sys.stderr)
+                faltan = max(0.0, deadline - time.monotonic())
+                print(f"servidor cerró el canal WebSocket antes de fin de ventana: "
+                      f"faltaban {faltan:g} s", file=sys.stderr)
+                if args.json:
+                    print(json.dumps({"ok": False, "status": "closed_early",
+                                      "events": eventos,
+                                      "seconds_left": round(faltan, 3)},
+                                     ensure_ascii=False), file=sys.stderr)
+                cerrado = True
+                rc = 1
                 break
             if not texto:
                 continue
@@ -3002,10 +3039,12 @@ def cmd_watch(args, conf):
                 print(f"  {evento}")
             eventos += 1
         resumen = f"{eventos} evento(s) en {args.seconds:g} s"
+        if cerrado:
+            resumen += f"; cierre inesperado, faltaban {faltan:g} s"
         print(resumen, file=sys.stderr if args.json else sys.stdout)
     finally:
         sock.close()
-    return 0
+    return rc
 
 
 def cmd_version_v1(args, conf):
@@ -3183,8 +3222,10 @@ def cmd_project(args, conf):
 
     if act == "ls":
         proj = c.resolve_project(args.project)
-        files = _core_call(c.project_file_list, proj["project_id"],
-                           compute_id=args.compute, prefix=args.prefix)
+        files = _core_list_strict(c.project_file_list_strict, proj["project_id"],
+                                  compute_id=args.compute, prefix=args.prefix)
+        if files is None:
+            return 1
         if args.json:
             _json_out({"project": proj["name"], "project_id": proj["project_id"],
                        "compute_id": args.compute, "count": len(files), "files": files})
