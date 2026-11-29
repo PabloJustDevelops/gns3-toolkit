@@ -809,23 +809,40 @@ def _lab_capture_call(labspec, function, *args, **kwargs) -> tuple[int, str]:
 
 
 def _pfsense_node(project_id: Optional[str], project_name: Optional[str],
-                  node: Optional[str]) -> tuple[Optional[dict], Optional[dict]]:
-    """Localiza un único pfSense sin abrir el proyecto ni usar SSH."""
+                  node: Optional[str]) -> tuple[Optional[dict], Optional[dict], dict]:
+    """Localiza un único pfSense sin abrir el proyecto ni usar SSH.
+
+    Si el nombre no coincide, busca el disco ``hda_disk_image``: en los labs de
+    examen los cortafuegos se llaman PF1/PFS2 pero usan imágenes pfSense-*.qcow2.
+    """
     pid, _ = _resolve_project(project_id, project_name)
     if not pid:
-        return None, _project_missing(project_id, project_name)
+        return None, _project_missing(project_id, project_name), {}
     nodes = _nodes(pid)
     if node:
         matches = _match_nodes(nodes, node)
     else:
         matches = [n for n in nodes if "pfsense" in str(n.get("name", "")).casefold()]
+    info: dict = {}
+    if not matches and not node:
+        by_disk = [n for n in nodes
+                   if "pfsense" in str((n.get("properties") or {})
+                                       .get("hda_disk_image") or "").casefold()]
+        if by_disk:
+            candidatos = sorted(by_disk, key=lambda n: str(n.get("name", "")).casefold())
+            nombres = [str(n.get("name", "")) for n in candidatos]
+            info = {"node": nombres[0], "matched_by": "hda_disk_image"}
+            if len(candidatos) > 1:
+                info["note"] = (f"varios nodos con disco pfSense ({', '.join(nombres)}); "
+                                f"se elige {nombres[0]} por orden de nombre")
+            matches = candidatos[:1]
     if not matches:
         return None, {"error": "no se encontró el nodo pfSense",
-                      "available": [n.get("name") for n in nodes]}
+                      "available": [n.get("name") for n in nodes]}, info
     if len(matches) > 1:
         return None, {"error": "hay varios nodos pfSense; indica node",
-                      "candidates": [n.get("name") for n in matches]}
-    return matches[0], None
+                      "candidates": [n.get("name") for n in matches]}, info
+    return matches[0], None, info
 
 
 def gns3_pfsense(action: str = "status", project_id: Optional[str] = None,
@@ -851,7 +868,7 @@ def gns3_pfsense(action: str = "status", project_id: Optional[str] = None,
         return {"ok": False, "data": None, "error": str(e)}
 
     if action == "detect":
-        target, error = _pfsense_node(project_id, project_name, node)
+        target, error, match_info = _pfsense_node(project_id, project_name, node)
         if error:
             return error
         try:
@@ -859,7 +876,7 @@ def gns3_pfsense(action: str = "status", project_id: Optional[str] = None,
         except Exception as e:
             return {"error": str(e) or type(e).__name__}
         adapter_type = (target.get("properties") or {}).get("adapter_type")
-        return {**detected, "adapter_type": adapter_type}
+        return {**detected, "adapter_type": adapter_type, **match_info}
 
     methods = {
         "status": "status",
@@ -2580,6 +2597,8 @@ def gns3_monitor(
     scale: int = 2,
     psm: int = 4,
     delay: float = 0.08,
+    verify: Optional[bool] = None,
+    settle: float = 0.3,
 ) -> dict:
     """Canal HMP del nodo QEMU, pantalla real y teclas sin VNC: Úsala para menús y pantallas
     gráficas; para consola telnet usa `gns3_exec`.
@@ -2596,6 +2615,15 @@ def gns3_monitor(
 
     Este es el sustituto del VNC: `screendump` no pierde teclas y `sendkey` no depende
     del foco de la ventana. El OCR lee a escala x2 con psm 4 (x1 confunde `w`/`u`).
+
+    HMP no confirma cada `sendkey`: su eco es del comando, no de lo que hizo el guest.
+    `key` verifica por defecto comparando la pantalla antes/después (`settle` segundos
+    de espera) y reenvía una vez si no cambió; el campo `retried` lo indica. Pasa
+    `verify=False` si la tecla es sensible a duplicados o quieres el camino rápido.
+    `type` NO verifica salvo que pases `verify=True`: devuelve `unverified` con los
+    caracteres que no cambiaron la pantalla, pero no los reenvía (repetir una letra
+    puede duplicarla). Si un comando sale raro —dos líneas fusionadas, un `1` que
+    llegó como `l`— reenvía `ret`/`type` y comprueba el resultado con `text`.
     """
     client = _client()
     proj, err = _pid_or_error(client, project_id, project_name)
@@ -2624,12 +2652,15 @@ def gns3_monitor(
         elif action == "type":
             if text is None:
                 return {"error": "action=type exige text", "ok": False}
-            out.update(mon.type_text(text, delay=delay))
+            out.update(mon.type_text(text, delay=delay, verify=bool(verify),
+                                     settle=settle))
             out["after"] = core.screen_text(mon, psm=psm, scale=scale).get("ocr", "")[-800:]
         elif action == "key":
             if not keys:
                 return {"error": "action=key exige keys=['ret']", "ok": False}
-            out.update(mon.sendkey(*keys, delay=delay))
+            out.update(mon.sendkey(*keys, delay=delay,
+                                   verify=True if verify is None else verify,
+                                   settle=settle))
         elif action == "status":
             out.update(mon.run("info status"))
         elif action == "cmd":
@@ -2676,12 +2707,15 @@ def gns3_node_edit(
     action:
       create      — con `template` (nombre/id) o sin él: `node_type` + `properties`
                     (p. ej. qemu con hda_disk_image apuntando a un qcow2 ya instalado).
-      update      — aplica `properties`, `ports_mapping`, `symbol` y/o `name` al nodo.
+                    Si `name` va vacío, `node` se usa como nombre del nodo.
+      update      — aplica `properties`, `ports_mapping`, `symbol` y/o `name` al nodo;
+                    devuelve el nombre resultante.
       delete      — borra el nodo.
       duplicate   — clona el nodo existente (nuevo node_id + disco enlazado).
       clone_disk  — copia `disk_image` (o el del nodo) a `new_disk` en images/QEMU y
                     repunta el nodo para no compartir disco entre nodos.
-      switch      — atajo: `ports_mapping` como lista de dicts {name,type,vlan}.
+      switch      — atajo: `ports_mapping` como lista de dicts {name,type,vlan};
+                    añade `port_number` (índice) a las entradas que no lo traigan.
       disk-resize — amplía el disco del nodo QEMU a `size` MiB; exige `confirm=True`.
       links       — enlaces conectados al nodo.
       idlepc      — valor idlepc automático; con `proposals=True`, las propuestas.
@@ -2699,6 +2733,7 @@ def gns3_node_edit(
     pid = proj["project_id"]
 
     if action == "create":
+        create_name = name or node       # `node` es alias de `name` cuando falta
         chosen_symbol = symbol
         if template:
             tpls = _mcp_templates(client)
@@ -2711,7 +2746,7 @@ def gns3_node_edit(
         else:
             if not (node_type and properties):
                 return {"error": "create sin plantilla exige node_type y properties"}
-            body = {"name": name or f"{node_type}-{int(time.time())%10000}",
+            body = {"name": create_name or f"{node_type}-{int(time.time())%10000}",
                     "node_type": node_type, "compute_id": "local", "x": x, "y": y,
                     "properties": properties}
         if chosen_symbol is not None:
@@ -2727,8 +2762,9 @@ def gns3_node_edit(
             msg = res.get("message") if isinstance(res, dict) else res
             return {"error": f"no se pudo crear: [{st}] {msg}"}
         cambios: dict = {}
-        if template and name and isinstance(res, dict) and res.get("name") != name:
-            cambios["name"] = name
+        if (template and create_name and isinstance(res, dict)
+                and res.get("name") != create_name):
+            cambios["name"] = create_name
         if template and chosen_symbol is not None:
             cambios["symbol"] = chosen_symbol
         if cambios:
@@ -2804,6 +2840,11 @@ def gns3_node_edit(
         if props:
             body["properties"] = props
         if ports_mapping is not None:
+            if action == "switch":
+                ports_mapping = [
+                    dict(p, port_number=i) if "port_number" not in p else p
+                    for i, p in enumerate(ports_mapping)
+                ]
             body.setdefault("properties", {})["ports_mapping"] = ports_mapping
         if symbol:
             body["symbol"] = symbol
@@ -2815,8 +2856,9 @@ def gns3_node_edit(
         if st not in (200, 201):
             msg = res.get("message") if isinstance(res, dict) else res
             return {"error": f"update falló: [{st}] {msg}"}
-        return {"updated": True, "node": target["name"],
-                "properties": (res or {}).get("properties", {})}
+        resultado = res or {}
+        return {"updated": True, "node": resultado.get("name", target["name"]),
+                "properties": resultado.get("properties", {})}
 
     if action == "clone_disk":
         src_name = disk_image or (target.get("properties") or {}).get("hda_disk_image")
