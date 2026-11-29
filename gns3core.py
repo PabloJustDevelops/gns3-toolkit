@@ -17,6 +17,7 @@ por consola telnet (`Console`) o por el monitor (`QemuMonitor`).
 from __future__ import annotations
 
 import base64
+import configparser
 import fnmatch
 import hashlib
 import ipaddress
@@ -63,6 +64,27 @@ def _redact(url: str) -> str:
     if parts.port:
         host += f":{parts.port}"
     return urllib.parse.urlunsplit((parts.scheme, host, parts.path, parts.query, parts.fragment))
+
+
+def nat_interface_status(conf_path: Path | str | None = None,
+                         interface_names: list[str] | None = None) -> dict:
+    """Interfaz NAT del servidor y si existe en el equipo.
+
+    GNS3 2.2 monta el nodo NAT como un Cloud sobre `default_nat_interface`
+    (`virbr0` por defecto) y sólo exige que esa interfaz exista: el nodo arranca
+    aunque `libvirtd` esté parado. Lee únicamente esa clave del fichero de
+    configuración para no exponer credenciales.
+    """
+    ruta = Path(conf_path) if conf_path is not None else GNS3_CONF
+    configuracion = configparser.ConfigParser()
+    try:
+        configuracion.read(ruta)
+        interfaz = configuracion.get("Server", "default_nat_interface", fallback="virbr0")
+    except (OSError, configparser.Error):
+        interfaz = "virbr0"
+    if interface_names is None:
+        interface_names = [nombre for _, nombre in socket.if_nameindex()]
+    return {"interface": interfaz, "present": interfaz in interface_names}
 
 
 def default_symbol(node_type: str) -> str | None:

@@ -181,6 +181,8 @@ def _prepara_doctor(monkeypatch, nodes):
     monkeypatch.setattr(cli, "Server", lambda *_a, **_k: ServidorDoctorFalso(nodes))
     monkeypatch.setattr(cli.shutil, "which", lambda _tool: "/usr/bin/herramienta")
     monkeypatch.setattr(cli.subprocess, "run", lambda *_a, **_k: SimpleNamespace(stdout="active\n"))
+    monkeypatch.setattr(core, "nat_interface_status",
+                        lambda *_a, **_k: {"interface": "virbr0", "present": True})
     monkeypatch.setattr(core, "find_monitor_port", lambda *_a, **_k: 5000)
     monkeypatch.setitem(sys.modules, "PIL", SimpleNamespace())
 

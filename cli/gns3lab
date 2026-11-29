@@ -3120,13 +3120,23 @@ def cmd_doctor(args, conf):
         if b == "tesseract" and not presente:
             problemas.append("sin tesseract: `gns3lab shot` no puede dar texto")
     report["tools"] = herramientas
+    nat_if = core.nat_interface_status()
+    report["nat_interface"] = nat_if
+    say(f"  interfaz NAT {nat_if['interface']:<10} "
+        f"{'presente' if nat_if['present'] else 'falta'}")
+    if not nat_if["present"]:
+        problemas.append(f"falta la interfaz NAT {nat_if['interface']}: "
+                         "instala/activa libvirt")
     lv = subprocess.run(["systemctl", "is-active", "libvirtd"],
                         capture_output=True, text=True).stdout.strip()
     report["libvirtd"] = lv or None
-    say(f"  libvirtd   {lv or 'desconocido'}")
+    say(f"  libvirtd   {lv or 'desconocido'}"
+        + (" (informativo)" if lv != "active" else ""))
     if lv != "active":
-        problemas.append("libvirtd parado: los nodos NAT no arrancan "
-                         "(`sudo systemctl start libvirtd`)")
+        aviso = (f"libvirtd {lv or 'desconocido'}: informativo; los nodos NAT "
+                 f"dependen de la interfaz {nat_if['interface']}, no del servicio")
+        warnings.append(aviso)
+        say(f"      AVISO: {aviso}")
     try:
         import PIL  # noqa: F401
         report["pillow"] = True
