@@ -1199,9 +1199,16 @@ def console_for(client: Client, pid: str, node: dict) -> Console:
             port = full[1].get("console")
     if not port:
         raise ConsoleError(f"{node['name']} no expone puerto de consola")
-    host = node.get("console_host") or "127.0.0.1"
-    if host in ("0.0.0.0", ""):
-        host = "127.0.0.1"
+    host = node.get("console_host")
+    if not host or host == "0.0.0.0":
+        # El servidor anuncia 0.0.0.0: con cliente remoto el puerto está en su IP.
+        host = (urllib.parse.urlsplit(client.url).hostname or "").lower()
+        try:
+            es_local = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            es_local = host == "localhost"
+        if es_local or host in ("", "0.0.0.0"):
+            host = "127.0.0.1"
     return Console(host, int(port))
 
 
