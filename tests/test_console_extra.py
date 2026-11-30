@@ -1,4 +1,5 @@
 """Ramas de `Console` que un servidor telnet sano no produce a demanda."""
+import socket
 import time
 
 import pytest
@@ -276,6 +277,16 @@ def test_shell_es_alias_de_run(telnet_factory):
 
 
 # ─────────────────────────────── console_for ───────────────────────────────
+def _consola_con_host_remoto(srv, url, node, monkeypatch):
+    """Conecta con el doble local aunque el host pedido sea una IP remota."""
+    crear = socket.create_connection
+    monkeypatch.setattr(
+        gns3core.socket, "create_connection",
+        lambda _addr, **kwargs: crear(("127.0.0.1", srv.port), **kwargs),
+    )
+    return console_for(gns3core.Client(url), "p1", node)
+
+
 def test_console_for_rechaza_consola_no_telnet():
     node = {"name": "R1", "node_id": "n1", "console_type": "vnc", "console": 5000}
     with pytest.raises(ConsoleError, match="no telnet"):
@@ -303,7 +314,7 @@ def test_console_for_falla_si_el_detalle_tampoco_trae_puerto(fake_api):
         console_for(gns3core.Client(fake_api.url), "p1", node)
 
 
-def test_console_for_normaliza_el_host_comodin(fake_api, telnet_factory):
+def test_console_for_normaliza_el_host_comodin(fake_api, telnet_factory, monkeypatch):
     srv = telnet_factory(on_connect=BANNER)
     node = {"name": "PC1", "node_id": "n1", "console_type": "telnet",
             "console": srv.port, "console_host": "0.0.0.0"}
@@ -313,8 +324,24 @@ def test_console_for_normaliza_el_host_comodin(fake_api, telnet_factory):
     finally:
         con.close()
 
+    # Con servidor remoto el comodín debe resolver a la IP del cliente.
+    remoto = _consola_con_host_remoto(srv, "http://192.0.2.10:3080", node, monkeypatch)
+    try:
+        assert remoto.host == "192.0.2.10"
+    finally:
+        remoto.close()
 
-def test_console_for_normaliza_el_host_vacio(fake_api, telnet_factory):
+    # Lo mismo cuando el nodo no trae `console_host`.
+    sin_host = dict(node)
+    sin_host.pop("console_host")
+    remoto = _consola_con_host_remoto(srv, "http://192.0.2.10:3080", sin_host, monkeypatch)
+    try:
+        assert remoto.host == "192.0.2.10"
+    finally:
+        remoto.close()
+
+
+def test_console_for_normaliza_el_host_vacio(fake_api, telnet_factory, monkeypatch):
     srv = telnet_factory(on_connect=BANNER)
     node = {"name": "PC1", "node_id": "n1", "console_type": "Telnet",
             "console": srv.port, "console_host": ""}
@@ -323,3 +350,32 @@ def test_console_for_normaliza_el_host_vacio(fake_api, telnet_factory):
         assert con.host == "127.0.0.1"
     finally:
         con.close()
+
+    remoto = _consola_con_host_remoto(srv, "http://192.0.2.10:3080", node, monkeypatch)
+    try:
+        assert remoto.host == "192.0.2.10"
+    finally:
+        remoto.close()
+
+    # Una IP real del nodo se respeta aunque el cliente apunte a otra parte.
+    node["console_host"] = "198.51.100.7"
+    remoto = _consola_con_host_remoto(srv, "http://192.0.2.10:3080", node, monkeypatch)
+    try:
+        assert remoto.host == "198.51.100.7"
+    finally:
+        remoto.close()
+
+    # Con nombre de host (no IP) que es local se cae a loopback.
+    node["console_host"] = "0.0.0.0"
+    remoto = _consola_con_host_remoto(srv, "http://localhost:3080", node, monkeypatch)
+    try:
+        assert remoto.host == "127.0.0.1"
+    finally:
+        remoto.close()
+
+    # Con nombre de host remoto se respeta tal cual.
+    remoto = _consola_con_host_remoto(srv, "http://servidor-aula:3080", node, monkeypatch)
+    try:
+        assert remoto.host == "servidor-aula"
+    finally:
+        remoto.close()
