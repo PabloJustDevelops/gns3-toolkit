@@ -364,3 +364,18 @@ def test_console_for_normaliza_el_host_vacio(fake_api, telnet_factory, monkeypat
         assert remoto.host == "198.51.100.7"
     finally:
         remoto.close()
+
+    # Con nombre de host (no IP) que es local se cae a loopback.
+    node["console_host"] = "0.0.0.0"
+    remoto = _consola_con_host_remoto(srv, "http://localhost:3080", node, monkeypatch)
+    try:
+        assert remoto.host == "127.0.0.1"
+    finally:
+        remoto.close()
+
+    # Con nombre de host remoto se respeta tal cual.
+    remoto = _consola_con_host_remoto(srv, "http://servidor-aula:3080", node, monkeypatch)
+    try:
+        assert remoto.host == "servidor-aula"
+    finally:
+        remoto.close()
