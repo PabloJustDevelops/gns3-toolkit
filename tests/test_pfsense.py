@@ -651,6 +651,23 @@ def test_rule_acepta_filter_vacio_parseado(monkeypatch, client):
     assert ET.fromstring(pfsense.render_config(doc)).find("filter/rule") is not None
 
 
+def test_rule_con_log_marca_el_elemento_en_el_xml(monkeypatch, client):
+    doc = {"interfaces": {"lan": {"if": "em1"}}}
+    _captura_guardado(monkeypatch, client, doc)
+
+    assert client.rule(log=True)["ok"] is True
+    assert doc["filter"]["rule"][0]["log"] == ""
+    assert ET.fromstring(pfsense.render_config(doc)).find("filter/rule/log") is not None
+
+
+def test_rule_sin_log_no_añade_la_clave(monkeypatch, client):
+    doc = {"interfaces": {"lan": {"if": "em1"}}}
+    _captura_guardado(monkeypatch, client, doc)
+
+    assert client.rule()["ok"] is True
+    assert "log" not in doc["filter"]["rule"][0]
+
+
 def test_rule_acepta_protocolo_sin_puerto_y_normaliza_minusculas(monkeypatch, client):
     doc = {"interfaces": {"lan": {"if": "em1"}}}
     _captura_guardado(monkeypatch, client, doc)

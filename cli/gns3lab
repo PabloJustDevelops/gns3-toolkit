@@ -5037,7 +5037,7 @@ def cmd_pf(args, conf) -> int:
                            f"DHCP en {args.ifname}: {args.start}-{args.end}")
         if act == "rule":
             data = pf.rule(action=args.action, ifname=args.ifname, proto=args.proto,
-                           src=args.src, dst=args.dst, port=args.port)
+                           src=args.src, dst=args.dst, port=args.port, log=args.log)
             return _pf_out(args, bool(data.get("ok", True)), data,
                            f"regla {args.action} {args.proto} {args.src} -> "
                            f"{args.dst}" + (f" :{args.port}" if args.port else ""))
@@ -5888,6 +5888,8 @@ def main() -> int:
     q.add_argument("--src", default="any", help="origen (por defecto any)")
     q.add_argument("--dst", default="any", help="destino (por defecto any)")
     q.add_argument("--port", type=int, help="puerto de destino")
+    q.add_argument("--log", action="store_true",
+                   help="registra en el log del firewall los paquetes de esta regla")
     q.add_argument("--json", action="store_true", help="salida {ok, data}")
 
     q = pfsub.add_parser("nat", help="NAT de salida en una interfaz")

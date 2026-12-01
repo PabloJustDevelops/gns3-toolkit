@@ -577,7 +577,7 @@ class PfSense:
             return {"ok": False, "backup": None, "detail": str(exc)}
 
     def rule(self, action="pass", ifname="lan", proto="any", src="any",
-             dst="any", port=None) -> dict:
+             dst="any", port=None, log=False) -> dict:
         """Añade una regla de filtrado antes de cualquier rechazo existente."""
         action, proto = str(action).lower(), str(proto).lower()
         if action not in ("pass", "block", "reject"):
@@ -605,6 +605,8 @@ class PfSense:
                 destination["port"] = str(port)
             rule = {"type": action, "interface": role, "ipprotocol": "inet",
                     "protocol": proto, "source": source, "destination": destination}
+            if log:
+                rule["log"] = ""
             filters = doc.get("filter")
             if filters is None or (isinstance(filters, str) and not filters.strip()):
                 filters = {}

@@ -169,6 +169,19 @@ def test_pf_status_con_ssh_caido_devuelve_exit_1(cli_conf, monkeypatch, capsys):
     assert rc == 1
 
 
+def test_pf_rule_con_log_llega_al_metodo(cli_conf, monkeypatch):
+    llamadas = []
+    _fake_pf(monkeypatch, rule=lambda **kwargs: llamadas.append(kwargs) or {"ok": True})
+
+    rc = _run_cli(monkeypatch, [
+        "pf", "rule", "pass", "--if", "lan", "--proto", "tcp", "--dst", "any",
+        "--log", "--json",
+    ])
+
+    assert rc == 0
+    assert llamadas and llamadas[0]["log"] is True
+
+
 def test_pf_assign_sin_opt1_no_manda_opt1_none(cli_conf, monkeypatch):
     llamadas = []
     _fake_pf(monkeypatch, assign=lambda mapping: llamadas.append(mapping) or {"ok": True})

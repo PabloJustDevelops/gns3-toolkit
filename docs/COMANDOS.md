@@ -715,7 +715,8 @@ gns3lab pf config put fw.xml --yes
 gns3lab pf assign --wan em0 --lan em1
 gns3lab pf ip em1 192.168.1.1 24
 gns3lab pf dhcp em1 192.168.1.100 192.168.1.200
-gns3lab pf rule pass --if lan --proto tcp --src any --dst any --port 80
+gns3lab pf rule pass --if lan --proto tcp --src any --dst any --port 80 --log
+# `--log` activa el registro de esa regla.
 gns3lab pf nat --if wan
 gns3lab pf ssh --port 22022
 ```
